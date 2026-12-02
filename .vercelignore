@@ -1,0 +1,10 @@
+.git
+.next
+.convex
+.vercel-demo
+.env*
+.agents
+.claude
+node_modules
+*.tsbuildinfo
+demo-data/*.local.json
