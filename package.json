@@ -11,7 +11,7 @@
     "test:scouting": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test lib/scouting.test.mjs",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && next build --webpack",
-    "build:vercel": "node scripts/check-vercel-config.mjs && convex deploy --cmd 'node scripts/check-vercel-config.mjs && npm run build' --cmd-url-env-var-name SCOUT_BUILD_CONVEX_URL",
+    "build:vercel": "node scripts/check-vercel-config.mjs && npm run build",
     "prepare:vercel-demo": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/prepare-vercel-demo.mjs",
     "start": "next start --hostname 127.0.0.1",
     "lint": "eslint . --ignore-pattern \"convex/_generated/**\"",

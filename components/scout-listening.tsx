@@ -95,11 +95,14 @@ export function ScoutListening({
   const image = profile?.kind === "artist" ? artwork[profile.url] : undefined;
   const discovery = referenceName
     ? `Reference lead via ${referenceName}`
-    : artist.routes.includes("absolute") && artist.routes.includes("percentage")
-      ? "Net and percentage growth"
-      : artist.routes.includes("absolute")
-        ? "Net listener growth"
-        : "Percentage listener growth";
+    : artist.routes.includes("lookup")
+      ? "Artist lookup"
+      : artist.routes.includes("absolute") &&
+          artist.routes.includes("percentage")
+        ? "Net and percentage growth"
+        : artist.routes.includes("absolute")
+          ? "Net listener growth"
+          : "Percentage listener growth";
 
   return (
     <section

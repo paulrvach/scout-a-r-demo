@@ -24,19 +24,19 @@ Scout uses one shared demo workspace. Viewers sign in with username `scout` and 
    (umask 077; npx convex export --deployment dev --path .vercel-demo/demo.zip)
    ```
 
-2. Set the public verification key on the Convex production deployment. Generate a **Production Deploy Key** in that deployment's General settings with the `deployment:deploy` permission. [Convex Vercel setup](https://docs.convex.dev/production/hosting/vercel)
+2. Set the public verification key on the Convex production deployment and deploy its functions from the app root. [Convex deployments](https://docs.convex.dev/production/multiple-deployments)
 
    ```sh
    npx convex env set --prod --from-file .vercel-demo/convex.env
+   npx convex deploy
    ```
 
-3. Import this GitHub repository into Vercel with its default Root Directory, or run `vercel link` from the app root. If your own repository nests the app, set the Vercel Root Directory to the folder containing `package.json`. The Vercel config runs the Convex deployment and Next.js build. Keep Fluid Compute enabled for the report route. [Vercel function duration](https://vercel.com/docs/functions/configuring-functions/duration)
+3. Import this GitHub repository into Vercel with its default Root Directory, or run `vercel link` from the app root. If your own repository nests the app, set the Vercel Root Directory to the folder containing `package.json`. Vercel builds the Next.js app against your existing Convex deployment. Keep Fluid Compute enabled for the report route. [Vercel function duration](https://vercel.com/docs/functions/configuring-functions/duration)
 
 4. Add these variables to the Vercel **Production** environment. Keep the credential values in environment settings.
 
    | Variable | Value |
    | --- | --- |
-   | `CONVEX_DEPLOY_KEY` | Convex production deploy key |
    | `NEXT_PUBLIC_CONVEX_URL` | Convex production HTTPS deployment URL |
    | `SCOUT_DEMO_PASSWORD`, `SCOUT_CONVEX_SIGNING_KEY` | `.vercel-demo/vercel.env` |
    | `SCOUT_DEMO_DATA` | `.vercel-demo/assets.env` for the dated snapshot and cached artwork |

@@ -33,7 +33,7 @@ import {
   RotateCcw,
   Square,
 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ScoutArtistReport } from "@/components/scout-artist-report";
 import {
   DemoButton,
@@ -52,7 +52,7 @@ import { MAX_BRIEF_LENGTH, MODEL_NAME } from "@/lib/chat";
 import { cn } from "@/lib/utils";
 import {
   scoutActionSchema,
-  scoutViewSchema,
+  scoutViewContext,
   type ScoutContext,
 } from "@/lib/scouting";
 
@@ -83,20 +83,13 @@ export function ResearchWorkspace({
         const latest = [...messages]
           .reverse()
           .flatMap((item) => item.parts)
-          .find(
-            (part) =>
-              part.type === "data-scout-view" &&
-              scoutViewSchema.safeParse(part.data).data?.kind === "ranking",
-          );
-        const view =
-          latest?.type === "data-scout-view"
-            ? scoutViewSchema.safeParse(latest.data).data
-            : undefined;
-        const scope =
-          selection ??
-          (view?.kind === "ranking"
-            ? { runKey: view.runKey, preset: view.preset }
-            : undefined);
+          .map((part) =>
+            part.type === "data-scout-view" && "data" in part
+              ? scoutViewContext(part.data)
+              : undefined,
+          )
+          .find(Boolean);
+        const scope = selection ?? latest;
         return {
           body: {
             id,
@@ -147,26 +140,22 @@ function ResearchPanels({
 }) {
   const threadId = session._id;
   const currentSession = useQuery(api.research.byRoute, { threadId });
-  const latestRun = useAuiState((state) => {
-    for (const message of [...state.thread.messages].reverse()) {
+  const messages = useAuiState((state) => state.thread.messages);
+  const latestSelection = useMemo(() => {
+    for (const message of [...messages].reverse()) {
       if (message.role !== "assistant") continue;
       for (const part of message.content) {
         if (part.type === "data" && part.name === "scout-view") {
-          const view = scoutViewSchema.safeParse(part.data);
-          if (view.success && view.data.kind === "ranking")
-            return view.data.runKey;
+          const scope = scoutViewContext(part.data);
+          if (scope) return scope;
         }
       }
     }
     return undefined;
-  });
+  }, [messages]);
   const [selected, setSelected] = useState<ScoutContext>();
   const [tab, setTab] = useState("chat");
-  const selection =
-    selected ??
-    (latestRun
-      ? { runKey: latestRun, preset: "balanced" as const }
-      : undefined);
+  const selection = selected ?? latestSelection;
   const openResults = (next: ScoutContext, focus = false) => {
     const trigger = document.activeElement;
     setScope(next);

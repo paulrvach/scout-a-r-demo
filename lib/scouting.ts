@@ -30,7 +30,7 @@ export const candidateSchema = z.object({
   id,
   name: label,
   routes: z
-    .array(z.enum(["absolute", "percentage", "reference"]))
+    .array(z.enum(["absolute", "percentage", "reference", "lookup"]))
     .min(1)
     .max(3),
   discoveryCount: z.int().nonnegative().optional(),
@@ -55,19 +55,26 @@ export const snapshotSchema = z
     version: z.literal(1),
     source: z.enum(["soundcharts", "synthetic"]),
     asOf: z.iso.date(),
-    reference: z.object({ name: label, artistId: id }),
+    reference: z.object({ name: label, artistId: id }).optional(),
+    focusArtistId: id.optional(),
     candidates: z.array(candidateSchema).min(1).max(16),
   })
   .refine(
-    ({ candidates, reference }) =>
+    ({ candidates, reference, focusArtistId }) =>
       new Set(candidates.map((artist) => artist.id)).size ===
         candidates.length &&
-      candidates.some(
-        (artist) =>
-          artist.id === reference.artistId &&
-          artist.routes.includes("reference"),
-      ),
-    { message: "Expected distinct artists and a reference lead." },
+      (!reference ||
+        candidates.some(
+          (artist) =>
+            artist.id === reference.artistId &&
+            artist.routes.includes("reference"),
+        )) &&
+      (!focusArtistId ||
+        candidates.some((artist) => artist.id === focusArtistId)),
+    {
+      message:
+        "The run must contain distinct artists and include its focus and reference lead when provided.",
+    },
   );
 
 export const scoutViewSchema = z.discriminatedUnion("kind", [
@@ -102,6 +109,15 @@ export type Snapshot = z.infer<typeof snapshotSchema>;
 export type ScoutView = z.infer<typeof scoutViewSchema>;
 export type ScoutAction = z.infer<typeof scoutActionSchema>;
 export type ScoutContext = z.infer<typeof scoutContextSchema>;
+export function scoutViewContext(data: unknown): ScoutContext | undefined {
+  const { data: view } = scoutViewSchema.safeParse(data);
+  if (!view || view.kind === "live") return;
+  const { runKey, preset } = view;
+  return view.kind === "artist"
+    ? { runKey, preset, artistId: view.artistId }
+    : { runKey, preset };
+}
+
 export type ScoutMessage = UIMessage<
   unknown,
   { "scout-view": ScoutView; "artist-report": ArtistReport }

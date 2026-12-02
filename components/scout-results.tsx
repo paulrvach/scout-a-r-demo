@@ -152,9 +152,7 @@ function ChatArtistCard({
       />
       <span className="min-w-0 flex-1">
         {label && (
-          <span className="block text-xs text-muted-foreground">
-            {label}
-          </span>
+          <span className="block text-xs text-muted-foreground">{label}</span>
         )}
         <span className="block break-words text-sm font-semibold">
           {artist.name}
@@ -167,7 +165,9 @@ function ChatArtistCard({
           </span>
           {listeners?.percent != null ? (
             <span className="block text-xs tabular-nums text-muted-foreground">
-              <span className={cn("font-medium", changeClass(listeners.percent))}>
+              <span
+                className={cn("font-medium", changeClass(listeners.percent))}
+              >
                 {signed.format(listeners.percent)}%
               </span>{" "}
               from {listeners.start.date} to {listeners.end.date}
@@ -217,8 +217,9 @@ function ChatScoutView({ data }: { data: unknown }) {
         : `${artist?.name ?? "Artist"} · Live check`;
   const ranking =
     view.kind === "ranking" ? rankCandidates(snapshot, view.preset) : undefined;
+  const referenceLead = snapshot.reference;
   const reference = ranking?.measured.find(
-    (row) => row.artist.id === snapshot.reference.artistId,
+    (row) => row.artist.id === referenceLead?.artistId,
   );
   const openArtist = (artistId: string) =>
     openResults(
@@ -270,13 +271,14 @@ function ChatScoutView({ data }: { data: unknown }) {
                 No artists met the ranking criteria.
               </p>
             )}
-            {reference &&
+            {referenceLead &&
+              reference &&
               !ranking.ranked.some(
                 (row) => row.artist.id === reference.artist.id,
               ) && (
                 <ChatArtistCard
                   row={reference}
-                  label={`Reference lead via ${snapshot.reference.name}`}
+                  label={`Reference lead via ${referenceLead.name}`}
                   artwork={artwork}
                   onOpen={() => openArtist(reference.artist.id)}
                 />
@@ -520,8 +522,10 @@ function RunResults({
     () => rankCandidates(snapshot, "balanced").ranked,
     [snapshot],
   );
+  const focused = Boolean(snapshot.focusArtistId);
   const active =
     measured.find((row) => row.artist.id === selection.artistId) ??
+    measured.find((row) => row.artist.id === snapshot.focusArtistId) ??
     ranked[0] ??
     measured[0];
   const eligibleComparisons = measured.filter(
@@ -541,15 +545,16 @@ function RunResults({
   const removed = baselineOrder.find(
     (row) => !ranked.some((next) => next.artist.id === row.artist.id),
   );
+  const referenceLead = snapshot.reference;
   const reference = measured.find(
-    (row) => row.artist.id === snapshot.reference.artistId,
-  )!;
+    (row) => row.artist.id === referenceLead?.artistId,
+  );
   const early = measured.filter(
     (row) => row.status === "incomplete" || row.status === "zero-baseline",
   );
   const heldOut = measured.filter(
     (row) =>
-      row.artist.id !== reference.artist.id &&
+      row.artist.id !== referenceLead?.artistId &&
       (row.status === "over-cap" || row.status === "no-growth"),
   );
   const previous = previousDecisions?.find(
@@ -563,151 +568,160 @@ function RunResults({
     evidenceTitle.current?.scrollIntoView({ block: "start" });
     evidenceTitle.current?.focus({ preventScroll: true });
   };
-  const currentRank = ranked.find((row) => row.artist.id === active.artist.id);
+  const currentRank = focused
+    ? undefined
+    : ranked.find((row) => row.artist.id === active.artist.id);
   return (
     <div className="space-y-4 pt-4">
       <div className="space-y-2">
         <SnapshotBadge snapshot={snapshot} />
-        <p className="text-sm text-muted-foreground">
-          Alternative · Spotify monthly listeners under 500,000 · 30-day growth
-        </p>
-      </div>
-      <section aria-label="Artist ranking" className="space-y-2">
-        <div
-          className="flex flex-wrap gap-1.5"
-          role="group"
-          aria-label="Ranking preset"
-        >
-          {(["balanced", "steady"] as const).map((preset) => (
-            <Button
-              key={preset}
-              size="sm"
-              className="transition-none"
-              variant={selection.preset === preset ? "default" : "outline"}
-              aria-pressed={selection.preset === preset}
-              onClick={() => select({ ...selection, preset })}
-            >
-              {presetLabel[preset]}
-            </Button>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-1">
-          <p className="text-xs text-muted-foreground" aria-live="polite">
-            {qualifyingCount} qualified
-            {qualifyingCount > ranked.length
-              ? ` · top ${ranked.length} shown`
-              : ""}
-          </p>
-          <Button
-            variant="link"
-            size="xs"
-            className="px-0"
-            onClick={showEvidence}
-          >
-            {comparison ? "View comparison" : "View artist evidence"}{" "}
-            <ArrowDown aria-hidden="true" />
-          </Button>
-        </div>
-        <ol className="divide-y divide-border rounded-lg border border-border">
-          {ranked.map((row, index) => {
-            const previousIndex = baselineOrder.findIndex(
-              (entry) => entry.artist.id === row.artist.id,
-            );
-            const change = previousIndex - index;
-            return (
-              <li key={row.artist.id}>
-                <button
-                  type="button"
-                  aria-pressed={row.artist.id === active.artist.id}
-                  className="flex w-full min-w-0 items-center gap-2 px-2.5 py-2.5 text-left text-sm hover:bg-muted/60 aria-pressed:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
-                  onClick={() => choose(row.artist.id)}
-                >
-                  <span className="w-4 shrink-0 text-xs tabular-nums text-muted-foreground">
-                    {index + 1}
-                  </span>
-                  <span className="flex-1 break-words font-medium">
-                    {row.artist.name}
-                  </span>
-                  {selection.preset === "steady" &&
-                    (previousIndex < 0 ? (
-                      <Badge variant="info">New in top five</Badge>
-                    ) : (
-                      change !== 0 && (
-                        <span
-                          className={cn(
-                            "flex shrink-0 items-center text-xs",
-                            changeClass(change),
-                          )}
-                          title="Place change from Balanced"
-                        >
-                          {change > 0 ? (
-                            <ArrowUp className="size-3" aria-label="Up" />
-                          ) : (
-                            <ArrowDown className="size-3" aria-label="Down" />
-                          )}
-                          {Math.abs(change)}
-                        </span>
-                      )
-                    ))}
-                  <span className="shrink-0 font-medium tabular-nums">
-                    {scoreNumber.format(row.score)}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-        {selection.preset === "steady" && (
-          <p
-            className="text-xs leading-relaxed text-muted-foreground"
-            role="status"
-          >
-            {added && removed && (
-              <>
-                <span className="font-medium text-foreground">
-                  {added.artist.name}
-                </span>{" "}
-                replaced {removed.artist.name} in the top five.{" "}
-              </>
-            )}
-            Consistency weight rose from {presets.balanced.consistency}% to{" "}
-            {presets.steady.consistency}%.
+        {!focused && (
+          <p className="text-sm text-muted-foreground">
+            Alternative · Spotify monthly listeners under 500,000 · 30-day
+            growth
           </p>
         )}
-      </section>
-      <section
-        aria-label="Reference lead"
-        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2"
-      >
-        <p className="text-xs">
-          <span className="font-semibold">Reference lead</span>{" "}
-          <span className="text-muted-foreground">
-            · {snapshot.reference.name} → {reference.artist.name}
-          </span>
-          <br />
-          <span className="text-muted-foreground">
-            {snapshot.source === "soundcharts"
-              ? "Spotify listening affinity"
-              : "Illustrative listening affinity"}
-            {reference.listeners && reference.listeners.percent !== null && (
-              <>
-                {" · "}
-                <span className={changeClass(reference.listeners.percent)}>
-                  {signed.format(reference.listeners.percent)}%
-                </span>{" "}
-                listeners
-              </>
-            )}
-          </span>
-        </p>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => choose(reference.artist.id)}
+      </div>
+      {!focused && (
+        <section aria-label="Artist ranking" className="space-y-2">
+          <div
+            className="flex flex-wrap gap-1.5"
+            role="group"
+            aria-label="Ranking preset"
+          >
+            {(["balanced", "steady"] as const).map((preset) => (
+              <Button
+                key={preset}
+                size="sm"
+                className="transition-none"
+                variant={selection.preset === preset ? "default" : "outline"}
+                aria-pressed={selection.preset === preset}
+                onClick={() => select({ ...selection, preset })}
+              >
+                {presetLabel[preset]}
+              </Button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <p className="text-xs text-muted-foreground" aria-live="polite">
+              {qualifyingCount} qualified
+              {qualifyingCount > ranked.length
+                ? ` · top ${ranked.length} shown`
+                : ""}
+            </p>
+            <Button
+              variant="link"
+              size="xs"
+              className="px-0"
+              onClick={showEvidence}
+            >
+              {comparison ? "View comparison" : "View artist evidence"}{" "}
+              <ArrowDown aria-hidden="true" />
+            </Button>
+          </div>
+          <ol className="divide-y divide-border rounded-lg border border-border">
+            {ranked.map((row, index) => {
+              const previousIndex = baselineOrder.findIndex(
+                (entry) => entry.artist.id === row.artist.id,
+              );
+              const change = previousIndex - index;
+              return (
+                <li key={row.artist.id}>
+                  <button
+                    type="button"
+                    aria-pressed={row.artist.id === active.artist.id}
+                    className="flex w-full min-w-0 items-center gap-2 px-2.5 py-2.5 text-left text-sm hover:bg-muted/60 aria-pressed:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+                    onClick={() => choose(row.artist.id)}
+                  >
+                    <span className="w-4 shrink-0 text-xs tabular-nums text-muted-foreground">
+                      {index + 1}
+                    </span>
+                    <span className="flex-1 break-words font-medium">
+                      {row.artist.name}
+                    </span>
+                    {selection.preset === "steady" &&
+                      (previousIndex < 0 ? (
+                        <Badge variant="info">New in top five</Badge>
+                      ) : (
+                        change !== 0 && (
+                          <span
+                            className={cn(
+                              "flex shrink-0 items-center text-xs",
+                              changeClass(change),
+                            )}
+                            title="Place change from Balanced"
+                          >
+                            {change > 0 ? (
+                              <ArrowUp className="size-3" aria-label="Up" />
+                            ) : (
+                              <ArrowDown className="size-3" aria-label="Down" />
+                            )}
+                            {Math.abs(change)}
+                          </span>
+                        )
+                      ))}
+                    <span className="shrink-0 font-medium tabular-nums">
+                      {scoreNumber.format(row.score)}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          {selection.preset === "steady" && (
+            <p
+              className="text-xs leading-relaxed text-muted-foreground"
+              role="status"
+            >
+              {added && removed && (
+                <>
+                  <span className="font-medium text-foreground">
+                    {added.artist.name}
+                  </span>{" "}
+                  replaced {removed.artist.name} in the top five.{" "}
+                </>
+              )}
+              Consistency weight rose from {presets.balanced.consistency}% to{" "}
+              {presets.steady.consistency}%.
+            </p>
+          )}
+        </section>
+      )}
+      {referenceLead && reference && (
+        <section
+          aria-label="Reference lead"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2"
         >
-          View {reference.artist.name}
-        </Button>
-      </section>
+          <p className="text-xs">
+            <span className="font-semibold">Reference lead</span>{" "}
+            <span className="text-muted-foreground">
+              · {referenceLead.name} → {reference.artist.name}
+            </span>
+            <br />
+            <span className="text-muted-foreground">
+              {snapshot.source === "soundcharts"
+                ? "Spotify listening affinity"
+                : "Illustrative listening affinity"}
+              {reference.listeners && reference.listeners.percent !== null && (
+                <>
+                  {" · "}
+                  <span className={changeClass(reference.listeners.percent)}>
+                    {signed.format(reference.listeners.percent)}%
+                  </span>{" "}
+                  listeners
+                </>
+              )}
+            </span>
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => choose(reference.artist.id)}
+          >
+            View {reference.artist.name}
+          </Button>
+        </section>
+      )}
       <Card size="sm" className="bg-background ring-border">
         <CardHeader>
           <h3
@@ -719,21 +733,23 @@ function RunResults({
           </h3>
         </CardHeader>
         <CardContent className="space-y-4">
-          <label className="block space-y-1 text-xs font-medium">
-            Compare with
-            <select
-              className={fieldClass}
-              value={comparison?.artist.id ?? ""}
-              onChange={(event) => setCompareId(event.target.value)}
-            >
-              <option value="">No comparison</option>
-              {eligibleComparisons.map((row) => (
-                <option key={row.artist.id} value={row.artist.id}>
-                  {row.artist.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          {eligibleComparisons.length > 0 && (
+            <label className="block space-y-1 text-xs font-medium">
+              Compare with
+              <select
+                className={fieldClass}
+                value={comparison?.artist.id ?? ""}
+                onChange={(event) => setCompareId(event.target.value)}
+              >
+                <option value="">No comparison</option>
+                {eligibleComparisons.map((row) => (
+                  <option key={row.artist.id} value={row.artist.id}>
+                    {row.artist.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <AudienceChart
             primary={active.artist}
             comparison={comparison?.artist}
@@ -761,7 +777,7 @@ function RunResults({
                 : scoreNumber.format(currentRank.points.consistency)}
             </p>
           )}
-          {active.status !== "ranked" && (
+          {!focused && active.status !== "ranked" && (
             <p className="text-xs text-muted-foreground">
               {artistStatus(active)}
             </p>
@@ -843,8 +859,8 @@ function RunResults({
             row={active}
             artwork={artwork}
             referenceName={
-              active.artist.routes.includes("reference")
-                ? snapshot.reference.name
+              active.artist.id === referenceLead?.artistId
+                ? referenceLead.name
                 : undefined
             }
           />
@@ -860,7 +876,7 @@ function RunResults({
           )}
         </CardContent>
       </Card>
-      {early.length > 0 && (
+      {!focused && early.length > 0 && (
         <section aria-label="Early leads" className="space-y-2">
           <h3 className="text-sm font-semibold">Early leads</h3>
           {early.map((row) => (
@@ -878,7 +894,7 @@ function RunResults({
           ))}
         </section>
       )}
-      {heldOut.length > 0 && (
+      {!focused && heldOut.length > 0 && (
         <Disclosure summary="Outside the ranking">
           <ul className="space-y-2 text-xs">
             {heldOut.map((row) => (

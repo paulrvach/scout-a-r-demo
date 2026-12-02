@@ -171,13 +171,15 @@ export async function POST(request: Request) {
             row.status === "incomplete" || row.status === "zero-baseline",
         ).length;
         const reference = measured.find(
-          (row) => row.artist.id === demo.reference.artistId,
-        )!;
+          (row) => row.artist.id === demo.reference?.artistId,
+        );
         const source =
           demo.source === "soundcharts"
             ? "Soundcharts snapshot"
             : "Synthetic demo";
-        text = `${source} · ${demo.asOf}. ${qualifyingCount} ${qualifyingCount === 1 ? "artist qualified" : "artists qualified"}${qualifyingCount > ranked.length ? ` and the top ${ranked.length} are shown` : ""}${early ? `, with ${early} early ${early === 1 ? "lead" : "leads"}` : ""}. ${demo.reference.name} surfaced ${reference.artist.name}${reference.listeners && reference.listeners.net < 0 ? ", whose listeners declined over the window" : ""}.`;
+        text = `${source} · ${demo.asOf}. ${qualifyingCount} ${qualifyingCount === 1 ? "artist qualified" : "artists qualified"}${qualifyingCount > ranked.length ? ` and the top ${ranked.length} are shown` : ""}${early ? `, with ${early} early ${early === 1 ? "lead" : "leads"}` : ""}.`;
+        if (reference && demo.reference)
+          text += ` ${demo.reference.name} surfaced ${reference.artist.name}${reference.listeners && reference.listeners.net < 0 ? ", whose listeners declined over the window" : ""}.`;
         view = { kind: "ranking", runKey: message.id, preset: "balanced" };
         runPayload = JSON.stringify(demo);
       } else {
