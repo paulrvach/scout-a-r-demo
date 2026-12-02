@@ -13,10 +13,14 @@ import {
 const convex = new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
 
 async function fetchAccessToken() {
-  const response = await fetch("/api/scout-token", { cache: "no-store" });
-  if (!response.ok) return null;
-  const { token } = await response.json();
-  return typeof token === "string" ? token : null;
+  try {
+    const response = await fetch("/api/scout-token", { cache: "no-store" });
+    if (!response.ok) return null;
+    const { token } = await response.json();
+    return typeof token === "string" ? token : null;
+  } catch {
+    return null;
+  }
 }
 
 function useScoutAuth() {
@@ -25,12 +29,12 @@ function useScoutAuth() {
 
 export default function ConvexClientProvider({
   children,
-  protectedDemo,
+  guestAccess,
 }: {
   children: ReactNode;
-  protectedDemo: boolean;
+  guestAccess: boolean;
 }) {
-  if (protectedDemo) {
+  if (guestAccess) {
     return (
       <ConvexProviderWithAuth client={convex} useAuth={useScoutAuth}>
         <Authenticated>{children}</Authenticated>
@@ -41,7 +45,7 @@ export default function ConvexClientProvider({
         </AuthLoading>
         <Unauthenticated>
           <p className="m-6" role="alert">
-            Could not connect to the Scout demo.
+            Could not connect to Scout. Reload the page to try again.
           </p>
         </Unauthenticated>
       </ConvexProviderWithAuth>

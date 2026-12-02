@@ -20,7 +20,7 @@ import {
   useAuiState,
 } from "@assistant-ui/react";
 import type { UIMessage } from "ai";
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import {
   ArrowDown,
   ArrowUp,
@@ -34,6 +34,7 @@ import {
   Square,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { ScoutArtistReport } from "@/components/scout-artist-report";
 import {
   DemoButton,
@@ -61,11 +62,13 @@ export function ResearchWorkspace({
   messages,
   artwork,
   modelConnected,
+  readOnly,
 }: {
   session: Doc<"researchSessions">;
   messages: UIMessage[];
   artwork: Artwork;
   modelConnected: boolean;
+  readOnly: boolean;
 }) {
   const threadId = session._id;
   const [{ transport, setScope }] = useState(() => {
@@ -122,6 +125,7 @@ export function ResearchWorkspace({
         setScope={setScope}
         artwork={artwork}
         modelConnected={modelConnected}
+        readOnly={readOnly}
       />
     </AuiProvider>
   );
@@ -132,11 +136,13 @@ function ResearchPanels({
   setScope,
   artwork,
   modelConnected,
+  readOnly,
 }: {
   session: Doc<"researchSessions">;
   setScope: (scope: ScoutContext) => void;
   artwork: Artwork;
   modelConnected: boolean;
+  readOnly: boolean;
 }) {
   const threadId = session._id;
   const currentSession = useQuery(api.research.byRoute, { threadId });
@@ -181,6 +187,7 @@ function ResearchPanels({
         sessionId: threadId,
         artwork,
         openResults,
+        readOnly,
         showChat: () => setTab("chat"),
       }}
     >
@@ -191,16 +198,20 @@ function ResearchPanels({
           <h1 className="min-w-0 truncate text-lg font-semibold tracking-tight">
             {currentSession?.title ?? session.title}
           </h1>
-          <Badge
-            variant="outline"
-            className={cn(
-              "shrink-0 gap-1.5",
-              !modelConnected && "text-muted-foreground",
-            )}
-          >
-            <StatusDot state={modelConnected ? "ready" : "queued"} />
-            {modelConnected ? MODEL_NAME : `${MODEL_NAME} · Offline`}
-          </Badge>
+          {readOnly ? (
+            <CopyExample sessionId={threadId} />
+          ) : (
+            <Badge
+              variant="outline"
+              className={cn(
+                "shrink-0 gap-1.5",
+                !modelConnected && "text-muted-foreground",
+              )}
+            >
+              <StatusDot state={modelConnected ? "ready" : "queued"} />
+              {modelConnected ? MODEL_NAME : `${MODEL_NAME} · Offline`}
+            </Badge>
+          )}
         </div>
         <Tabs
           value={tab}
@@ -223,7 +234,10 @@ function ResearchPanels({
               value="chat"
               className="flex min-h-0 min-w-0 data-[state=inactive]:hidden lg:data-[state=inactive]:flex"
             >
-              <ResearchChat modelConnected={modelConnected} />
+              <ResearchChat
+                modelConnected={modelConnected}
+                readOnly={readOnly}
+              />
             </TabsContent>
             <TabsContent
               forceMount
@@ -236,6 +250,43 @@ function ResearchPanels({
         </Tabs>
       </main>
     </ScoutResultsContext.Provider>
+  );
+}
+
+function CopyExample({
+  sessionId,
+}: {
+  sessionId: Doc<"researchSessions">["_id"];
+}) {
+  const copy = useMutation(api.research.copyExample);
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState(false);
+  return (
+    <div className="shrink-0 text-right">
+      <Button
+        size="sm"
+        disabled={pending}
+        onClick={async () => {
+          setError(false);
+          setPending(true);
+          try {
+            const threadId = await copy({ sessionId });
+            router.push(`/research/${threadId}`);
+          } catch {
+            setError(true);
+            setPending(false);
+          }
+        }}
+      >
+        <Copy aria-hidden="true" /> {pending ? "Opening…" : "Use this demo"}
+      </Button>
+      {error && (
+        <p role="alert" className="mt-1 text-xs text-destructive">
+          Could not copy this demo.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -274,7 +325,13 @@ function SuggestedPrompts() {
 const offlineNote =
   "Muse Wonder is offline. Add MODEL_API_KEY to .env.local and restart Scout to chat. The scouting demo still works.";
 
-function ResearchChat({ modelConnected }: { modelConnected: boolean }) {
+function ResearchChat({
+  modelConnected,
+  readOnly,
+}: {
+  modelConnected: boolean;
+  readOnly: boolean;
+}) {
   return (
     <ThreadPrimitive.Root className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <ThreadPrimitive.ViewportProvider>
@@ -319,56 +376,58 @@ function ResearchChat({ modelConnected }: { modelConnected: boolean }) {
           </div>
         </ThreadPrimitive.Viewport>
 
-        <div className="relative mx-auto w-full max-w-3xl shrink-0 bg-background px-4 pt-3 pb-4 sm:px-7 sm:pb-5">
-          <ThreadPrimitive.ScrollToBottom asChild>
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label="Scroll to latest message"
-              className="absolute bottom-full left-1/2 mb-2 -translate-x-1/2 rounded-full shadow-lg disabled:hidden"
-            >
-              <ArrowDown aria-hidden="true" />
-            </Button>
-          </ThreadPrimitive.ScrollToBottom>
-          <ChatError />
-          {!modelConnected && (
-            <AuiIf condition={(state) => !state.thread.isEmpty}>
-              <p className="mb-2 text-xs leading-5 text-muted-foreground">
-                {offlineNote}
-              </p>
-            </AuiIf>
-          )}
-          <ComposerPrimitive.Root className="flex items-end gap-2 rounded-xl border border-input bg-card px-2.5 py-2.5 focus-within:border-muted-foreground focus-within:ring-4 focus-within:ring-foreground/10">
-            <ComposerPrimitive.Input
-              aria-label="Scouting brief or follow-up"
-              placeholder="Type a scouting brief or follow-up…"
-              maxLength={MAX_BRIEF_LENGTH}
-              maxRows={6}
-              addAttachmentOnPaste={false}
-              className="min-h-9 min-w-0 flex-1 resize-none px-2 py-2 text-sm leading-5 outline-none placeholder:text-muted-foreground"
-            />
-            <AuiIf condition={(state) => !state.thread.isRunning}>
-              <ComposerPrimitive.Send asChild>
-                <Button size="icon-lg" aria-label="Send message">
-                  <ArrowUp aria-hidden="true" />
-                </Button>
-              </ComposerPrimitive.Send>
-            </AuiIf>
-            <AuiIf condition={(state) => state.thread.isRunning}>
-              <ComposerPrimitive.Cancel asChild>
-                <Button size="icon-lg" aria-label="Stop response">
-                  <Square
-                    aria-hidden="true"
-                    className="size-3.5 fill-current"
-                  />
-                </Button>
-              </ComposerPrimitive.Cancel>
-            </AuiIf>
-          </ComposerPrimitive.Root>
-          <p className="mt-2 hidden text-xs text-muted-foreground sm:block">
-            Enter to send · Shift+Enter for a new line
-          </p>
-        </div>
+        {!readOnly && (
+          <div className="relative mx-auto w-full max-w-3xl shrink-0 bg-background px-4 pt-3 pb-4 sm:px-7 sm:pb-5">
+            <ThreadPrimitive.ScrollToBottom asChild>
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Scroll to latest message"
+                className="absolute bottom-full left-1/2 mb-2 -translate-x-1/2 rounded-full shadow-lg disabled:hidden"
+              >
+                <ArrowDown aria-hidden="true" />
+              </Button>
+            </ThreadPrimitive.ScrollToBottom>
+            <ChatError />
+            {!modelConnected && (
+              <AuiIf condition={(state) => !state.thread.isEmpty}>
+                <p className="mb-2 text-xs leading-5 text-muted-foreground">
+                  {offlineNote}
+                </p>
+              </AuiIf>
+            )}
+            <ComposerPrimitive.Root className="flex items-end gap-2 rounded-xl border border-input bg-card px-2.5 py-2.5 focus-within:border-muted-foreground focus-within:ring-4 focus-within:ring-foreground/10">
+              <ComposerPrimitive.Input
+                aria-label="Scouting brief or follow-up"
+                placeholder="Type a scouting brief or follow-up…"
+                maxLength={MAX_BRIEF_LENGTH}
+                maxRows={6}
+                addAttachmentOnPaste={false}
+                className="min-h-9 min-w-0 flex-1 resize-none px-2 py-2 text-sm leading-5 outline-none placeholder:text-muted-foreground"
+              />
+              <AuiIf condition={(state) => !state.thread.isRunning}>
+                <ComposerPrimitive.Send asChild>
+                  <Button size="icon-lg" aria-label="Send message">
+                    <ArrowUp aria-hidden="true" />
+                  </Button>
+                </ComposerPrimitive.Send>
+              </AuiIf>
+              <AuiIf condition={(state) => state.thread.isRunning}>
+                <ComposerPrimitive.Cancel asChild>
+                  <Button size="icon-lg" aria-label="Stop response">
+                    <Square
+                      aria-hidden="true"
+                      className="size-3.5 fill-current"
+                    />
+                  </Button>
+                </ComposerPrimitive.Cancel>
+              </AuiIf>
+            </ComposerPrimitive.Root>
+            <p className="mt-2 hidden text-xs text-muted-foreground sm:block">
+              Enter to send · Shift+Enter for a new line
+            </p>
+          </div>
+        )}
       </ThreadPrimitive.ViewportProvider>
     </ThreadPrimitive.Root>
   );

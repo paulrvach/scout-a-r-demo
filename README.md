@@ -13,9 +13,9 @@ Open [Scout](http://127.0.0.1:3000). Convex writes its local connection settings
 
 The app binds to loopback for local development. When using a personal cloud **development** deployment with the local app, run `npx convex env set SCOUT_ALLOW_ANONYMOUS true` once on that deployment. Run `npm run lint`, `npm run typecheck`, and `npm run build` to verify changes after local Convex is configured.
 
-## Deploy the private demo on Vercel
+## Deploy the demo on Vercel
 
-Scout uses one shared demo workspace. Viewers sign in with username `scout` and the generated password. The app issues short-lived Convex tokens after sign-in. Use a separate Convex production deployment with `SCOUT_ALLOW_ANONYMOUS` unset.
+Scout opens without sign-in. Visitors can browse saved demos or select **Use this demo** to continue in their own browser workspace. Scout issues short-lived tokens for Convex and stores each visitor's threads separately. Use a separate Convex production deployment with `SCOUT_ALLOW_ANONYMOUS` unset.
 
 1. Use the prepared `.vercel-demo/` files from the original demo workspace. For a fresh bundle, capture your own snapshot using the instructions below, then run these commands from the app root. Choose a new ZIP filename if the export already exists.
 
@@ -31,26 +31,25 @@ Scout uses one shared demo workspace. Viewers sign in with username `scout` and 
    npx convex deploy
    ```
 
-3. Import this GitHub repository into Vercel with its default Root Directory, or run `vercel link` from the app root. If your own repository nests the app, set the Vercel Root Directory to the folder containing `package.json`. Vercel builds the Next.js app against your existing Convex deployment. Keep Fluid Compute enabled for the report route. [Vercel function duration](https://vercel.com/docs/functions/configuring-functions/duration)
+3. Import this GitHub repository into Vercel with its default Root Directory, or run `vercel link` from the app root. The build command in `vercel.json` sets Scout's production Convex URL. Set it to your Convex HTTPS origin when deploying a separate copy. Keep Fluid Compute enabled for the report route. [Vercel function duration](https://vercel.com/docs/functions/configuring-functions/duration)
 
 4. Add these variables to the Vercel **Production** environment. Keep the credential values in environment settings.
 
-   | Variable | Value |
-   | --- | --- |
-   | `NEXT_PUBLIC_CONVEX_URL` | Convex production HTTPS deployment URL |
-   | `SCOUT_DEMO_PASSWORD`, `SCOUT_CONVEX_SIGNING_KEY` | `.vercel-demo/vercel.env` |
-   | `SCOUT_DEMO_DATA` | `.vercel-demo/assets.env` for the dated snapshot and cached artwork |
-   | `MODEL_API_KEY` | Meta Model API project key for fresh chat and report generation |
-   | `SOUNDCHARTS_MCP_ACCESS_TOKEN` | Soundcharts MCP bearer token for fresh audience checks |
+   | Variable                       | Value                                                               |
+   | ------------------------------ | ------------------------------------------------------------------- |
+   | `SCOUT_CONVEX_SIGNING_KEY`     | `.vercel-demo/vercel.env`                                           |
+   | `SCOUT_DEMO_DATA`              | `.vercel-demo/assets.env` for the dated snapshot and cached artwork |
+   | `MODEL_API_KEY`                | Meta Model API project key for fresh chat and report generation     |
+   | `SOUNDCHARTS_MCP_ACCESS_TOKEN` | Soundcharts MCP bearer token for fresh audience checks              |
 
-5. Deploy from the app root. If you have a saved demo export, import it into the empty production database to preserve the demo thread IDs. [Convex snapshot import](https://docs.convex.dev/database/import-export/import)
+5. Deploy from the app root. Import your curated demo export into the empty production database to preserve its thread IDs. Imported threads without an owner appear as shared examples, so use an export that contains only example data. [Convex snapshot import](https://docs.convex.dev/database/import-export/import)
 
    ```sh
    vercel --prod
    npx convex import --prod .vercel-demo/demo.zip
    ```
 
-6. Open the production URL in a private browser window. Confirm it asks for the password. For the five-thread export, verify **Recent research**, a Results chart, and the saved artist report. To confirm fresh provider access, use **Check live** once and send one ordinary chat follow-up.
+6. Open the production URL in a private browser window. Check **Recent research**, a Results chart, and the saved artist report. Select **Use this demo** to test follow-ups, new reports, and shortlist decisions in your own copy.
 
 ## Use Soundcharts in Scout
 

@@ -16,7 +16,10 @@ export default defineSchema({
     updatedAt: v.number(),
     turnCount: v.number(),
     lastAssistantId: v.union(v.string(), v.null()),
-  }).index("by_updatedAt", ["updatedAt"]),
+    owner: v.optional(v.string()),
+  })
+    .index("by_updatedAt", ["updatedAt"])
+    .index("by_owner_and_updatedAt", ["owner", "updatedAt"]),
   chatTurns: defineTable({
     sessionId: v.id("researchSessions"),
     sequence: v.number(),

@@ -1,14 +1,12 @@
-import {
-  demoAccessRequired,
-  hasDemoAccess,
-  protectedDemo,
-  scoutConvexOptions,
-} from "@/lib/scout-access";
+import { guestDemo, scoutConvexOptions } from "@/lib/scout-access";
 
 export function GET(request: Request) {
-  if (!protectedDemo()) return new Response(null, { status: 404 });
-  if (!hasDemoAccess(request.headers)) return demoAccessRequired();
-  return Response.json(scoutConvexOptions(request.headers), {
-    headers: { "Cache-Control": "private, no-store" },
-  });
+  if (!guestDemo()) return new Response(null, { status: 404 });
+  const { token } = scoutConvexOptions(request.headers);
+  return Response.json(
+    { token },
+    {
+      headers: { "Cache-Control": "private, no-store" },
+    },
+  );
 }

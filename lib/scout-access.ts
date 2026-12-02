@@ -1,47 +1,31 @@
-import {
-  createHash,
-  createPrivateKey,
-  sign,
-  timingSafeEqual,
-} from "node:crypto";
+import { createHash, createPrivateKey, sign } from "node:crypto";
 import {
   demoAudience,
   demoIssuer,
   demoKeyId,
-  demoSubject,
+  guestCookie,
+  guestIdPattern,
 } from "./scout-auth-config";
 
-export function protectedDemo() {
-  return process.env.VERCEL === "1" || Boolean(process.env.SCOUT_DEMO_PASSWORD);
+export function guestDemo() {
+  return process.env.VERCEL === "1" || process.env.SCOUT_GUEST_ACCESS === "1";
 }
 
-export function hasDemoAccess(headers: Headers) {
-  if (!protectedDemo()) return true;
-  const password = process.env.SCOUT_DEMO_PASSWORD;
-  const match = /^Basic ([A-Za-z0-9+/]+={0,2})$/i.exec(
-    headers.get("authorization") ?? "",
-  );
-  if (!password || !match) return false;
-  const expected = createHash("sha256").update(`scout:${password}`).digest();
-  const supplied = createHash("sha256")
-    .update(Buffer.from(match[1], "base64"))
-    .digest();
-  return timingSafeEqual(expected, supplied);
-}
-
-export function demoAccessRequired() {
-  return new Response("Scout demo access required.", {
-    status: 401,
-    headers: {
-      "WWW-Authenticate": 'Basic realm="Scout demo", charset="UTF-8"',
-      "Cache-Control": "no-store",
-    },
-  });
+export function readGuestId(headers: Headers) {
+  const prefix = `${guestCookie}=`;
+  const value = headers
+    .get("cookie")
+    ?.split(";")
+    .map((cookie) => cookie.trim())
+    .find((cookie) => cookie.startsWith(prefix))
+    ?.slice(prefix.length);
+  return value && guestIdPattern.test(value) ? value : undefined;
 }
 
 export function scoutConvexOptions(headers: Headers) {
-  if (!protectedDemo()) return {};
-  if (!hasDemoAccess(headers)) throw new Error("Scout demo access required.");
+  if (!guestDemo()) return {};
+  const guestId = readGuestId(headers);
+  if (!guestId) throw new Error("Scout guest session is missing.");
 
   const signingKey = process.env.SCOUT_CONVEX_SIGNING_KEY?.trim();
   if (!signingKey) throw new Error("Scout demo signing key is missing.");
@@ -55,7 +39,7 @@ export function scoutConvexOptions(headers: Headers) {
     Buffer.from(JSON.stringify(value)).toString("base64url");
   const header = encode({ alg: "RS256", typ: "JWT", kid: demoKeyId });
   const payload = encode({
-    sub: demoSubject,
+    sub: `guest:${createHash("sha256").update(guestId).digest("base64url")}`,
     iss: demoIssuer,
     aud: demoAudience,
     iat: now,
@@ -63,5 +47,8 @@ export function scoutConvexOptions(headers: Headers) {
   });
   const body = `${header}.${payload}`;
   const signature = sign("RSA-SHA256", Buffer.from(body), key);
-  return { token: `${body}.${signature.toString("base64url")}` };
+  return {
+    url: process.env.NEXT_PUBLIC_CONVEX_URL,
+    token: `${body}.${signature.toString("base64url")}`,
+  };
 }

@@ -91,7 +91,13 @@ function Brand({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-function ResearchNav({ onNavigate }: { onNavigate?: () => void }) {
+function ResearchNav({
+  onNavigate,
+  guestAccess,
+}: {
+  onNavigate?: () => void;
+  guestAccess: boolean;
+}) {
   const sessions = useQuery(api.research.recent);
   const pathname = usePathname();
 
@@ -149,18 +155,24 @@ function ResearchNav({ onNavigate }: { onNavigate?: () => void }) {
       </nav>
       <div className="flex items-center gap-2 border-t border-sidebar-border px-5 py-4 text-xs text-muted-foreground">
         <StatusDot state="ready" />
-        Local workspace
+        {guestAccess ? "Guest workspace" : "Local workspace"}
       </div>
     </div>
   );
 }
 
-export function WorkspaceFrame({ children }: { children: ReactNode }) {
+export function WorkspaceFrame({
+  children,
+  guestAccess,
+}: {
+  children: ReactNode;
+  guestAccess: boolean;
+}) {
   const [navOpen, setNavOpen] = useState(false);
   return (
     <div className="flex h-dvh min-h-0 overflow-hidden">
       <aside className="hidden w-[15.5rem] shrink-0 border-r border-sidebar-border bg-sidebar lg:flex">
-        <ResearchNav />
+        <ResearchNav guestAccess={guestAccess} />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4 sm:px-7">
@@ -182,7 +194,10 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
                 className="w-[min(20rem,90vw)] gap-0 bg-sidebar p-0"
               >
                 <SheetTitle className="sr-only">Research navigation</SheetTitle>
-                <ResearchNav onNavigate={() => setNavOpen(false)} />
+                <ResearchNav
+                  guestAccess={guestAccess}
+                  onNavigate={() => setNavOpen(false)}
+                />
               </SheetContent>
             </Sheet>
             <Link

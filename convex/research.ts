@@ -2,10 +2,10 @@ import {
   paginationOptsValidator,
   paginationResultValidator,
 } from "convex/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { parseSnapshot } from "../lib/scouting";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import schema, { rankingPreset, shortlistDecision } from "./schema";
 import { requireScoutAccess } from "./scoutAccess";
@@ -13,16 +13,28 @@ import { requireScoutAccess } from "./scoutAccess";
 const session = schema.doc("researchSessions");
 const turn = schema.doc("chatTurns");
 
+function canRead(thread: Doc<"researchSessions"> | null, owner: string | null) {
+  return thread && (owner === null || !thread.owner || thread.owner === owner);
+}
+
+function canWrite(
+  thread: Doc<"researchSessions"> | null,
+  owner: string | null,
+) {
+  return thread && (owner === null || thread.owner === owner);
+}
+
 export const create = mutation({
   args: {},
   returns: v.id("researchSessions"),
   handler: async (ctx) => {
-    await requireScoutAccess(ctx);
+    const owner = await requireScoutAccess(ctx);
     return ctx.db.insert("researchSessions", {
       title: "Untitled research",
       updatedAt: Date.now(),
       turnCount: 0,
       lastAssistantId: null,
+      ...(owner && { owner }),
     });
   },
 });
@@ -31,12 +43,27 @@ export const recent = query({
   args: {},
   returns: v.array(session),
   handler: async (ctx) => {
-    await requireScoutAccess(ctx);
-    return ctx.db
-      .query("researchSessions")
-      .withIndex("by_updatedAt")
-      .order("desc")
-      .take(20);
+    const owner = await requireScoutAccess(ctx);
+    if (owner === null) {
+      return ctx.db
+        .query("researchSessions")
+        .withIndex("by_updatedAt")
+        .order("desc")
+        .take(20);
+    }
+    const [personal, examples] = await Promise.all([
+      ctx.db
+        .query("researchSessions")
+        .withIndex("by_owner_and_updatedAt", (q) => q.eq("owner", owner))
+        .order("desc")
+        .take(15),
+      ctx.db
+        .query("researchSessions")
+        .withIndex("by_owner_and_updatedAt", (q) => q.eq("owner", undefined))
+        .order("desc")
+        .take(5),
+    ]);
+    return [...personal, ...examples];
   },
 });
 
@@ -44,9 +71,10 @@ export const byRoute = query({
   args: { threadId: v.string() },
   returns: v.union(session, v.null()),
   handler: async (ctx, { threadId }) => {
-    await requireScoutAccess(ctx);
+    const owner = await requireScoutAccess(ctx);
     const id = ctx.db.normalizeId("researchSessions", threadId);
-    return id ? ctx.db.get("researchSessions", id) : null;
+    const thread = id ? await ctx.db.get("researchSessions", id) : null;
+    return canRead(thread, owner) ? thread : null;
   },
 });
 
@@ -58,7 +86,10 @@ export const history = query({
   },
   returns: paginationResultValidator(turn),
   handler: async (ctx, { sessionId, through, paginationOpts }) => {
-    await requireScoutAccess(ctx);
+    const owner = await requireScoutAccess(ctx);
+    if (!canRead(await ctx.db.get("researchSessions", sessionId), owner)) {
+      return { page: [], isDone: true, continueCursor: "" };
+    }
     return ctx.db
       .query("chatTurns")
       .withIndex("by_sessionId_and_sequence", (q) =>
@@ -81,11 +112,12 @@ export const prepareTurn = query({
     v.object({ status: v.literal("ready"), session, turns: v.array(turn) }),
   ),
   handler: async (ctx, { threadId, userMessageId, seenAssistantIds }) => {
-    await requireScoutAccess(ctx);
+    const owner = await requireScoutAccess(ctx);
     const sessionId = ctx.db.normalizeId("researchSessions", threadId);
     if (!sessionId) return { status: "missing" } as const;
     const thread = await ctx.db.get("researchSessions", sessionId);
-    if (!thread) return { status: "missing" } as const;
+    if (!thread || !canWrite(thread, owner))
+      return { status: "missing" } as const;
 
     const existing = await ctx.db
       .query("chatTurns")
@@ -137,9 +169,9 @@ export const saveTurn = mutation({
     ctx,
     { sessionId, expectedTurnCount, runPayload, ...message },
   ) => {
-    await requireScoutAccess(ctx);
+    const owner = await requireScoutAccess(ctx);
     const thread = await ctx.db.get("researchSessions", sessionId);
-    if (!thread) return "missing" as const;
+    if (!thread || !canWrite(thread, owner)) return "missing" as const;
 
     const existing = await ctx.db
       .query("chatTurns")
@@ -192,7 +224,9 @@ export const byRun = query({
   args: { sessionId: v.id("researchSessions"), runKey: v.string() },
   returns: v.union(schema.doc("scoutingRuns"), v.null()),
   handler: async (ctx, { sessionId, runKey }) => {
-    await requireScoutAccess(ctx);
+    const owner = await requireScoutAccess(ctx);
+    if (!canRead(await ctx.db.get("researchSessions", sessionId), owner))
+      return null;
     return findRun(ctx, sessionId, runKey);
   },
 });
@@ -201,7 +235,9 @@ export const shortlistForRun = query({
   args: { sessionId: v.id("researchSessions"), runKey: v.string() },
   returns: v.array(schema.doc("shortlist")),
   handler: async (ctx, { sessionId, runKey }) => {
-    await requireScoutAccess(ctx);
+    const owner = await requireScoutAccess(ctx);
+    if (!canRead(await ctx.db.get("researchSessions", sessionId), owner))
+      return [];
     return ctx.db
       .query("shortlist")
       .withIndex("by_sessionId_and_runKey_and_artistId", (q) =>
@@ -223,8 +259,11 @@ export const saveDecision = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await requireScoutAccess(ctx);
+    const owner = await requireScoutAccess(ctx);
     const { sessionId, runKey, artistId } = args;
+    if (!canWrite(await ctx.db.get("researchSessions", sessionId), owner)) {
+      throw new ConvexError("Open your own copy to save a decision.");
+    }
     const run = await findRun(ctx, sessionId, runKey);
     const snapshot = run && parseSnapshot(run.payload);
     if (
@@ -249,5 +288,89 @@ export const saveDecision = mutation({
     if (prior) await ctx.db.patch("shortlist", prior._id, value);
     else await ctx.db.insert("shortlist", value);
     return null;
+  },
+});
+
+export const copyExample = mutation({
+  args: { sessionId: v.id("researchSessions") },
+  returns: v.id("researchSessions"),
+  handler: async (ctx, { sessionId }) => {
+    const owner = await requireScoutAccess(ctx);
+    const example = await ctx.db.get("researchSessions", sessionId);
+    if (!owner || !example || example.owner) {
+      throw new ConvexError("Scouting example not found.");
+    }
+    const [turns, runs, decisions] = await Promise.all([
+      ctx.db
+        .query("chatTurns")
+        .withIndex("by_sessionId_and_sequence", (q) =>
+          q.eq("sessionId", sessionId),
+        )
+        .take(33),
+      ctx.db
+        .query("scoutingRuns")
+        .withIndex("by_sessionId_and_runKey", (q) =>
+          q.eq("sessionId", sessionId),
+        )
+        .take(17),
+      ctx.db
+        .query("shortlist")
+        .withIndex("by_sessionId_and_runKey_and_artistId", (q) =>
+          q.eq("sessionId", sessionId),
+        )
+        .take(17),
+    ]);
+    if (
+      turns.length !== example.turnCount ||
+      turns.length > 32 ||
+      runs.length > 16 ||
+      decisions.length > 16
+    ) {
+      throw new ConvexError("This scouting example could not be copied.");
+    }
+    const updatedAt = Date.now();
+    const copyId = await ctx.db.insert("researchSessions", {
+      title: `${example.title} (copy)`,
+      owner,
+      updatedAt,
+      turnCount: example.turnCount,
+      lastAssistantId: example.lastAssistantId,
+    });
+    await Promise.all([
+      ...turns.map(
+        ({
+          sequence,
+          userMessageId,
+          userText,
+          assistantMessageId,
+          assistantMessage,
+        }) =>
+          ctx.db.insert("chatTurns", {
+            sessionId: copyId,
+            sequence,
+            userMessageId,
+            userText,
+            assistantMessageId,
+            assistantMessage,
+          }),
+      ),
+      ...runs.map(({ runKey, payload }) =>
+        ctx.db.insert("scoutingRuns", { sessionId: copyId, runKey, payload }),
+      ),
+      ...decisions.map(
+        ({ runKey, artistId, decision, note, revisit, preset }) =>
+          ctx.db.insert("shortlist", {
+            sessionId: copyId,
+            runKey,
+            artistId,
+            decision,
+            note,
+            revisit,
+            preset,
+            updatedAt,
+          }),
+      ),
+    ]);
+    return copyId;
   },
 });

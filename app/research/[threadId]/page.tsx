@@ -6,7 +6,7 @@ import type { UIMessage } from "ai";
 import { ResearchWorkspace } from "@/components/research-workspace";
 import { api } from "@/convex/_generated/api";
 import { storedMessages } from "@/lib/chat";
-import { protectedDemo, scoutConvexOptions } from "@/lib/scout-access";
+import { guestDemo, scoutConvexOptions } from "@/lib/scout-access";
 import { loadDemoArtwork } from "@/lib/scouting-server";
 
 export default async function ResearchPage({
@@ -15,9 +15,8 @@ export default async function ResearchPage({
   params: Promise<{ threadId: string }>;
 }) {
   const { threadId } = await params;
-  const convexOptions = protectedDemo()
-    ? scoutConvexOptions(await headers())
-    : {};
+  const guestAccess = guestDemo();
+  const convexOptions = guestAccess ? scoutConvexOptions(await headers()) : {};
   const session = await fetchQuery(
     api.research.byRoute,
     { threadId },
@@ -52,6 +51,7 @@ export default async function ResearchPage({
       session={session}
       messages={messages}
       artwork={artwork}
+      readOnly={guestAccess && !session.owner}
       modelConnected={Boolean(process.env.MODEL_API_KEY?.trim())}
     />
   );

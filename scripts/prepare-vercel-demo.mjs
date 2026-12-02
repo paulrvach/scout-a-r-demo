@@ -1,4 +1,4 @@
-import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { generateKeyPairSync } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
@@ -20,7 +20,6 @@ if (!existsSync(vercel)) {
   const { privateKey, publicKey } = generateKeyPairSync("rsa", {
     modulusLength: 2048,
   });
-  const password = randomBytes(24).toString("base64url");
   const signingKey = privateKey
     .export({ format: "der", type: "pkcs8" })
     .toString("base64");
@@ -35,14 +34,10 @@ if (!existsSync(vercel)) {
     ],
   });
   const jwksUri = `data:text/plain;charset=utf-8;base64,${Buffer.from(jwks).toString("base64")}`;
-  await writeFile(
-    vercel,
-    `SCOUT_DEMO_PASSWORD=${password}\nSCOUT_CONVEX_SIGNING_KEY=${signingKey}\n`,
-    {
-      flag: "wx",
-      mode: 0o600,
-    },
-  );
+  await writeFile(vercel, `SCOUT_CONVEX_SIGNING_KEY=${signingKey}\n`, {
+    flag: "wx",
+    mode: 0o600,
+  });
   await writeFile(convex, `SCOUT_CONVEX_JWKS=${jwksUri}\n`, {
     flag: "wx",
     mode: 0o600,

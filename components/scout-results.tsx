@@ -60,6 +60,7 @@ export const ScoutResultsContext = createContext<{
   artwork: Artwork;
   openResults: (selection: ScoutContext, focus?: boolean) => void;
   showChat: () => void;
+  readOnly: boolean;
 } | null>(null);
 
 function useResultsContext() {
@@ -344,16 +345,33 @@ function DecisionForm({
   artistId,
   preset,
   previous,
+  readOnly,
 }: {
   sessionId: Id<"researchSessions">;
   runKey: string;
   artistId: string;
   preset: Preset;
   previous?: ShortlistEntry;
+  readOnly: boolean;
 }) {
   const saveDecision = useMutation(api.research.saveDecision);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
+  if (readOnly) {
+    if (!previous) return null;
+    return (
+      <section className="space-y-2 border-t border-border pt-3">
+        <h3 className="text-sm font-semibold">Saved shortlist decision</h3>
+        <p className="text-sm">
+          {previous.decision === "listen" ? "Listen" : "Watch"} ·{" "}
+          {previous.note}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          Revisit when {previous.revisit}
+        </p>
+      </section>
+    );
+  }
   return (
     <form
       className="space-y-3"
@@ -510,7 +528,7 @@ function RunResults({
   select: (selection: ScoutContext) => void;
   previousDecisions: ShortlistEntry[] | undefined;
 }) {
-  const { sessionId, artwork } = useResultsContext();
+  const { sessionId, artwork, readOnly } = useResultsContext();
   const { send, running } = useScoutMessage();
   const [compareId, setCompareId] = useState<string>();
   const evidenceTitle = useRef<HTMLHeadingElement>(null);
@@ -783,54 +801,58 @@ function RunResults({
             </p>
           )}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <Button
-              disabled={running}
-              size="sm"
-              onClick={() =>
-                send(
-                  `Build an artist report on ${active.artist.name}, including social media.`,
-                  {
-                    kind: "research-artist",
-                    runKey: selection.runKey,
-                    artistId: active.artist.id,
-                  },
-                )
-              }
-            >
-              <FileText aria-hidden="true" /> Build artist report
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={running}
-              onClick={() => {
-                select({ ...selection, artistId: active.artist.id });
-                send(
-                  `Chart ${active.artist.name}'s saved listener history and explain what changed.`,
-                );
-              }}
-            >
-              <MessageSquare aria-hidden="true" /> Ask Scout to explain
-            </Button>
-            {snapshot.source === "soundcharts" && (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={running}
-                title="Fetch one fresh Soundcharts observation"
-                onClick={() =>
-                  send(
-                    `Check live Spotify monthly listeners for ${active.artist.name}.`,
-                    {
-                      kind: "check-live",
-                      runKey: selection.runKey,
-                      artistId: active.artist.id,
-                    },
-                  )
-                }
-              >
-                <Radio aria-hidden="true" /> Check live
-              </Button>
+            {!readOnly && (
+              <>
+                <Button
+                  disabled={running}
+                  size="sm"
+                  onClick={() =>
+                    send(
+                      `Build an artist report on ${active.artist.name}, including social media.`,
+                      {
+                        kind: "research-artist",
+                        runKey: selection.runKey,
+                        artistId: active.artist.id,
+                      },
+                    )
+                  }
+                >
+                  <FileText aria-hidden="true" /> Build artist report
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={running}
+                  onClick={() => {
+                    select({ ...selection, artistId: active.artist.id });
+                    send(
+                      `Chart ${active.artist.name}'s saved listener history and explain what changed.`,
+                    );
+                  }}
+                >
+                  <MessageSquare aria-hidden="true" /> Ask Scout to explain
+                </Button>
+                {snapshot.source === "soundcharts" && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={running}
+                    title="Fetch one fresh Soundcharts observation"
+                    onClick={() =>
+                      send(
+                        `Check live Spotify monthly listeners for ${active.artist.name}.`,
+                        {
+                          kind: "check-live",
+                          runKey: selection.runKey,
+                          artistId: active.artist.id,
+                        },
+                      )
+                    }
+                  >
+                    <Radio aria-hidden="true" /> Check live
+                  </Button>
+                )}
+              </>
             )}
             {active.artist.sourceUrl && (
               <a
@@ -872,6 +894,7 @@ function RunResults({
               artistId={active.artist.id}
               preset={selection.preset}
               previous={previous}
+              readOnly={readOnly}
             />
           )}
         </CardContent>

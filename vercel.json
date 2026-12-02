@@ -1,5 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
-  "buildCommand": "npm run build:vercel"
+  "buildCommand": "NEXT_PUBLIC_CONVEX_URL=https://groovy-cardinal-996.convex.cloud npm run build:vercel"
 }

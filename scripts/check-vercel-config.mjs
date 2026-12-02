@@ -1,10 +1,6 @@
 import { createPrivateKey } from "node:crypto";
 
-for (const name of [
-  "NEXT_PUBLIC_CONVEX_URL",
-  "SCOUT_DEMO_PASSWORD",
-  "SCOUT_CONVEX_SIGNING_KEY",
-]) {
+for (const name of ["NEXT_PUBLIC_CONVEX_URL", "SCOUT_CONVEX_SIGNING_KEY"]) {
   if (!process.env[name]?.trim())
     throw new Error(`Set ${name} for this Vercel environment.`);
 }

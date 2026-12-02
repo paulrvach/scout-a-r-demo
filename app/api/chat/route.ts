@@ -33,11 +33,7 @@ import {
 } from "@/lib/scouting";
 import { liveObservation, loadDemoSnapshot } from "@/lib/scouting-server";
 import { connectSoundcharts } from "@/lib/soundcharts";
-import {
-  demoAccessRequired,
-  hasDemoAccess,
-  scoutConvexOptions,
-} from "@/lib/scout-access";
+import { scoutConvexOptions } from "@/lib/scout-access";
 
 export const maxDuration = 120;
 
@@ -77,7 +73,6 @@ function reportPart(report: ArtistReport) {
 }
 
 export async function POST(request: Request) {
-  if (!hasDemoAccess(request.headers)) return demoAccessRequired();
   if (
     request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !==
     "application/json"
