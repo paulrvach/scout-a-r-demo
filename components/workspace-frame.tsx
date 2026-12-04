@@ -7,10 +7,12 @@ import {
   Menu,
   MessageSquare,
   Plus,
+  Trash2,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, useTransition, type ReactNode } from "react";
+import { AlertDialog } from "radix-ui";
+import { useRef, useState, useTransition, type ReactNode } from "react";
 import { StatusDot } from "@/components/scout-ui";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,6 +22,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { api } from "@/convex/_generated/api";
+import type { Doc } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 
 export function NewResearchButton({
@@ -99,7 +102,33 @@ function ResearchNav({
   guestAccess: boolean;
 }) {
   const sessions = useQuery(api.research.recent);
+  const deleteThread = useMutation(api.research.deleteThread);
   const pathname = usePathname();
+  const router = useRouter();
+  const navRef = useRef<HTMLElement>(null);
+  const deleteTrigger = useRef<HTMLButtonElement>(null);
+  const [threadToDelete, setThreadToDelete] =
+    useState<Pick<Doc<"researchSessions">, "_id" | "title">>();
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState(false);
+
+  async function confirmDelete() {
+    if (!threadToDelete || deleting) return;
+    setDeleting(true);
+    setDeleteError(false);
+    try {
+      await deleteThread({ sessionId: threadToDelete._id });
+      setThreadToDelete(undefined);
+      if (pathname === `/research/${threadToDelete._id}`) {
+        router.replace("/");
+        onNavigate?.();
+      }
+    } catch {
+      setDeleteError(true);
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -109,6 +138,8 @@ function ResearchNav({
       <NewResearchButton className="mx-4" onNavigate={onNavigate} />
       <nav
         aria-label="Recent research"
+        ref={navRef}
+        tabIndex={-1}
         className="mt-8 min-h-0 flex-1 overflow-y-auto px-4"
       >
         <h2 className="px-2.5 text-xs font-medium text-muted-foreground">
@@ -131,14 +162,16 @@ function ResearchNav({
           {sessions?.map((session) => {
             const href = `/research/${session._id}`;
             const active = pathname === href;
+            const deletable =
+              !session.demoKey && Boolean(session.owner) === guestAccess;
             return (
-              <li key={session._id}>
+              <li key={session._id} className="flex items-center gap-0.5">
                 <Link
                   aria-current={active ? "page" : undefined}
                   href={href}
                   onClick={onNavigate}
                   className={cn(
-                    "flex items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+                    "flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
                     active && "bg-sidebar-accent text-foreground",
                   )}
                 >
@@ -148,6 +181,24 @@ function ResearchNav({
                   />
                   <span className="truncate">{session.title}</span>
                 </Link>
+                {deletable && (
+                  <Button
+                    type="button"
+                    size="icon-lg"
+                    variant="ghost"
+                    className="text-muted-foreground hover:text-destructive"
+                    aria-label={`Delete thread: ${session.title}`}
+                    aria-haspopup="dialog"
+                    title="Delete thread"
+                    onClick={(event) => {
+                      deleteTrigger.current = event.currentTarget;
+                      setDeleteError(false);
+                      setThreadToDelete(session);
+                    }}
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </Button>
+                )}
               </li>
             );
           })}
@@ -157,6 +208,53 @@ function ResearchNav({
         <StatusDot state="ready" />
         {guestAccess ? "Guest workspace" : "Local workspace"}
       </div>
+      <AlertDialog.Root
+        open={Boolean(threadToDelete)}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setThreadToDelete(undefined);
+        }}
+      >
+        <AlertDialog.Portal>
+          <AlertDialog.Overlay className="fixed inset-0 z-[60] bg-black/50" />
+          <AlertDialog.Content
+            className="fixed top-1/2 left-1/2 z-[60] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border bg-popover p-5 text-popover-foreground shadow-xl"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              const trigger = deleteTrigger.current;
+              if (trigger?.isConnected) trigger.focus();
+              else navRef.current?.focus();
+            }}
+          >
+            <AlertDialog.Title className="text-base font-semibold">
+              Delete thread?
+            </AlertDialog.Title>
+            <AlertDialog.Description className="mt-2 text-sm break-words text-muted-foreground">
+              Permanently delete “{threadToDelete?.title}” and its messages,
+              saved results, and listening notes.
+            </AlertDialog.Description>
+            {deleteError && (
+              <p role="alert" className="mt-3 text-sm text-destructive">
+                Could not delete this thread. Try again.
+              </p>
+            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <AlertDialog.Cancel asChild>
+                <Button type="button" variant="outline" disabled={deleting}>
+                  Cancel
+                </Button>
+              </AlertDialog.Cancel>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={deleting}
+                onClick={confirmDelete}
+              >
+                {deleting ? "Deleting…" : "Delete thread"}
+              </Button>
+            </div>
+          </AlertDialog.Content>
+        </AlertDialog.Portal>
+      </AlertDialog.Root>
     </div>
   );
 }

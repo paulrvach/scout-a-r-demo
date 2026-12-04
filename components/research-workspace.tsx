@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import NotFound from "@/app/not-found";
 import { ScoutArtistReport } from "@/components/scout-artist-report";
 import {
   DemoButton,
@@ -180,6 +181,8 @@ function ResearchPanels({
           ?.focus({ preventScroll: true });
       });
   };
+
+  if (currentSession === null) return <NotFound />;
 
   return (
     <ScoutResultsContext.Provider

@@ -3,7 +3,8 @@ import {
   paginationResultValidator,
 } from "convex/server";
 import { ConvexError, v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { internalMutation, mutation, query } from "./_generated/server";
 import { parseSnapshot } from "../lib/scouting";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
@@ -36,6 +37,64 @@ export const create = mutation({
       lastAssistantId: null,
       ...(owner && { owner }),
     });
+  },
+});
+
+export const deleteThread = mutation({
+  args: { sessionId: v.id("researchSessions") },
+  returns: v.null(),
+  handler: async (ctx, { sessionId }) => {
+    const owner = await requireScoutAccess(ctx);
+    const thread = await ctx.db.get("researchSessions", sessionId);
+    if (!thread) return null;
+    if (thread.demoKey || thread.owner !== (owner ?? undefined)) {
+      throw new ConvexError("Research thread not found in your workspace.");
+    }
+
+    await ctx.db.delete("researchSessions", sessionId);
+    await ctx.scheduler.runAfter(0, internal.research.deleteThreadData, {
+      sessionId,
+    });
+    return null;
+  },
+});
+
+export const deleteThreadData = internalMutation({
+  args: { sessionId: v.id("researchSessions") },
+  returns: v.null(),
+  handler: async (ctx, { sessionId }) => {
+    if (await ctx.db.get("researchSessions", sessionId)) return null;
+    // Keep each batch small enough to read even full-sized saved messages.
+    const batchSize = 2;
+    const [turns, runs, notes] = await Promise.all([
+      ctx.db
+        .query("chatTurns")
+        .withIndex("by_sessionId_and_sequence", (q) =>
+          q.eq("sessionId", sessionId),
+        )
+        .take(batchSize),
+      ctx.db
+        .query("scoutingRuns")
+        .withIndex("by_sessionId_and_runKey", (q) =>
+          q.eq("sessionId", sessionId),
+        )
+        .take(batchSize),
+      ctx.db
+        .query("shortlist")
+        .withIndex("by_sessionId_and_runKey_and_artistId", (q) =>
+          q.eq("sessionId", sessionId),
+        )
+        .take(batchSize),
+    ]);
+    for (const row of turns) await ctx.db.delete("chatTurns", row._id);
+    for (const row of runs) await ctx.db.delete("scoutingRuns", row._id);
+    for (const row of notes) await ctx.db.delete("shortlist", row._id);
+    if ([turns, runs, notes].some((rows) => rows.length === batchSize)) {
+      await ctx.scheduler.runAfter(0, internal.research.deleteThreadData, {
+        sessionId,
+      });
+    }
+    return null;
   },
 });
 
@@ -441,9 +500,19 @@ export const listeningMemory = query({
           .order("desc")
           .take(20)
       : [];
+    // Indexed notes can still be present while a deleted thread is being cleaned up.
+    const liveIndexed = await Promise.all(
+      indexed.map(async (entry) =>
+        canRead(await ctx.db.get("researchSessions", entry.sessionId), owner)
+          ? entry
+          : null,
+      ),
+    );
     return [
       ...new Map(
-        [...entries, ...indexed].map((entry) => [entry._id, entry]),
+        [...entries, ...liveIndexed.filter((entry) => entry !== null)].map(
+          (entry) => [entry._id, entry],
+        ),
       ).values(),
     ]
       .sort(
