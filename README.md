@@ -35,12 +35,12 @@ Scout opens without sign-in. Visitors can browse saved demos or select **Use thi
 
 4. Add these variables to the Vercel **Production** environment. Keep the credential values in environment settings.
 
-   | Variable                       | Value                                                               |
-   | ------------------------------ | ------------------------------------------------------------------- |
-   | `SCOUT_CONVEX_SIGNING_KEY`     | `.vercel-demo/vercel.env`                                           |
-   | `SCOUT_DEMO_DATA`              | `.vercel-demo/assets.env` for the dated snapshot and cached artwork |
-   | `MODEL_API_KEY`                | Meta Model API project key for fresh chat and report generation     |
-   | `SOUNDCHARTS_MCP_ACCESS_TOKEN` | Soundcharts MCP bearer token for fresh audience checks              |
+   | Variable                       | Value                                                                                    |
+   | ------------------------------ | ---------------------------------------------------------------------------------------- |
+   | `SCOUT_CONVEX_SIGNING_KEY`     | `.vercel-demo/vercel.env`                                                                |
+   | `SCOUT_DEMO_DATA`              | `.vercel-demo/assets.env` for optional older artwork. Current roster assets are packaged |
+   | `MODEL_API_KEY`                | Meta Model API project key for fresh chat and report generation                          |
+   | `SOUNDCHARTS_MCP_ACCESS_TOKEN` | Soundcharts MCP bearer token for fresh audience checks                                   |
 
 5. Deploy from the app root. Import your curated demo export into the empty production database to preserve its thread IDs. Imported threads without an owner appear as shared examples, so use an export that contains only example data. [Convex snapshot import](https://docs.convex.dev/database/import-export/import)
 
@@ -57,11 +57,19 @@ Follow the access-token method in the [Soundcharts MCP setup guide](https://deve
 
 ## Run the scouting demo
 
-Create a research thread and select **Run scouting demo**. Open Results to compare two artists, choose **Favor steady growth**, inspect Glare’s reference lead, and record a listening decision. **Ask Scout to explain** charts and summarizes the selected artist’s saved evidence in chat. You can also type a follow-up, such as “Chart the saved listener history for Zeruel.” **Check live** adds a dated Soundcharts reading to chat.
+The home page shows three shared walkthroughs using the December 3, 2026 Soundcharts capture.
 
-With a Soundcharts token configured, capture a local snapshot with `npm run capture:demo -- 2026-12-01`. Omit the date to use the current UTC date. Discovery lists reflect what the provider returns at capture time. Listener and follower histories are bounded by the displayed date. The snapshot lives in the ignored `demo-data/soundcharts.local.json` file. Fresh installs use a labeled synthetic example. The pinned walkthrough needs only Convex. Free-form follow-ups require the Meta key, and live checks require the Soundcharts token.
+- **Wisp** opens a related-artist lead through Glare and links recordings for a first listen.
+- **Waylon Wyatt** compares seven-day, thirty-day and since-release audience changes around the November 20 live album.
+- **hey, nothing** starts with a labeled example note for the recorded and live versions of “Hound.” Choose **Use this demo** to save your own review and recording version. Ask Scout to recall it in another thread in the same browser workspace.
 
-Reuse the saved snapshot for demos and verification. Run `npm run test:scouting` for the ranking edge cases using synthetic data. **Check live** makes a single fresh audience lookup when you select it.
+**Review the roster** in a new thread opens the three roster artists. Roster results include gains and declines above the discovery listener cap. The charts and chat share calculations from exact observed endpoints. **Check live** requests a fresh observation and compares its date with the previous reading. Opening a saved walkthrough uses pinned data.
+
+The packaged snapshot and artwork live in `demo-data/roster.json` and `demo-data/roster-artwork.json`. The older discovery capture script remains available for discovery research. The roster launcher uses the packaged roster snapshot. Follow-ups require the Meta key, and fresh provider calls require the Soundcharts token.
+
+The internal `demo:replaceRosterDemos` mutation takes a validated three-demo payload, creates shared examples by stable keys and retires the five known previous shared examples in one transaction. Take a recovery export before a cutover. Visitor-owned copies remain separate. Retired shared URLs redirect to the home demo list.
+
+Run `npm run test:scouting`, `npm run lint`, and `npm run build` before publishing changes.
 
 ## Build an artist report
 

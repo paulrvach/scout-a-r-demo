@@ -1,3 +1,5 @@
+import rosterData from "../demo-data/roster.json";
+import rosterArtwork from "../demo-data/roster-artwork.json";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
@@ -8,8 +10,8 @@ import {
   observationsThrough,
   parseSnapshot,
   type Candidate,
+  type Snapshot,
 } from "./scouting";
-import { syntheticSnapshot } from "./scouting-fixture";
 import { connectSoundcharts } from "./soundcharts";
 import { readArtwork } from "./scout-media";
 
@@ -30,35 +32,30 @@ function hostedDemoData() {
   );
 }
 
-export async function loadDemoSnapshot() {
-  const hosted = hostedDemoData();
-  if (hosted) {
-    const snapshot = parseSnapshot(JSON.stringify(hosted.snapshot));
-    if (!snapshot) throw new Error("Invalid hosted scouting snapshot.");
-    return snapshot;
-  }
-  try {
-    const file = await readFile(
-      join(process.cwd(), "demo-data", "soundcharts.local.json"),
-      "utf8",
-    );
-    return parseSnapshot(file) ?? syntheticSnapshot;
-  } catch {
-    return syntheticSnapshot;
-  }
+export async function loadDemoSnapshot(): Promise<Snapshot> {
+  const snapshot = parseSnapshot(JSON.stringify(rosterData));
+  if (!snapshot) throw new Error("Invalid roster demo snapshot.");
+  return {
+    ...snapshot,
+    reference: undefined,
+    candidates: snapshot.candidates.filter((artist) =>
+      artist.routes.includes("lookup"),
+    ),
+  };
 }
 
 export async function loadDemoArtwork() {
   const hosted = hostedDemoData();
-  if (hosted) return readArtwork(hosted.artwork);
+  if (hosted)
+    return { ...readArtwork(hosted.artwork), ...readArtwork(rosterArtwork) };
   try {
     const file = await readFile(
       join(process.cwd(), "demo-data", "spotify-media.local.json"),
       "utf8",
     );
-    return readArtwork(JSON.parse(file));
+    return { ...readArtwork(JSON.parse(file)), ...readArtwork(rosterArtwork) };
   } catch {
-    return {};
+    return readArtwork(rosterArtwork);
   }
 }
 

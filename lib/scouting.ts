@@ -5,7 +5,7 @@ import type { ArtistReport } from "./artist-report";
 export const LISTENER_CAP = 500_000;
 export const RESULT_LIMIT = 5;
 export const DEMO_BRIEF =
-  "Find up to five growing alternative artists under 500,000 Spotify monthly listeners, then look for a lead through Glare.";
+  "Review Wisp, Waylon Wyatt and hey, nothing using dated Spotify audience evidence and listening notes.";
 const DAY = 86_400_000;
 
 export const presetSchema = z.enum(["balanced", "steady"]);
@@ -53,6 +53,7 @@ export const candidateSchema = z.object({
 export const snapshotSchema = z
   .object({
     version: z.literal(1),
+    mode: z.enum(["discovery", "roster"]).optional(),
     source: z.enum(["soundcharts", "synthetic"]),
     asOf: z.iso.date(),
     reference: z.object({ name: label, artistId: id }).optional(),
@@ -160,6 +161,31 @@ function change(series: Observation[], endDate: string) {
     end,
     net,
     percent: start.value > 0 ? (100 * net) / start.value : null,
+  };
+}
+
+/** Exact observed endpoints keep a seven-day claim tied to seven actual days. */
+export function audienceChanges(artist: Candidate, asOf: string) {
+  const series = observationsThrough(artist.listeners, asOf);
+  const end = series.at(-1);
+  function between(startDate: string) {
+    const start = series.find((point) => point.date === startDate);
+    if (!start || !end || start.date >= end.date) return null;
+    const net = end.value - start.value;
+    return {
+      start,
+      end,
+      net,
+      percent: start.value > 0 ? (100 * net) / start.value : null,
+    };
+  }
+  return {
+    latest: end ?? null,
+    week: end ? between(shiftDate(end.date, -7)) : null,
+    month: end ? between(shiftDate(end.date, -30)) : null,
+    releases: artist.events
+      .filter((event) => event.type === "Release" && event.date <= asOf)
+      .map((event) => ({ event, change: between(event.date) })),
   };
 }
 

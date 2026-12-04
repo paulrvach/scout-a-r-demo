@@ -480,6 +480,10 @@ function ResearchTurnStatus() {
 
 const toolLabels: Record<string, [running: string, done: string]> = {
   research_artist: ["Building artist report", "Built artist report"],
+  read_listening_memory: ["Reading listening notes", "Read listening notes"],
+  get_similar_artists: ["Finding related artists", "Found related artists"],
+  get_artist_songs: ["Finding recordings", "Found recordings"],
+  get_song_links: ["Finding listening links", "Found listening links"],
   show_scout_evidence: ["Reading saved evidence", "Read saved evidence"],
   search_artist: ["Searching Soundcharts", "Searched Soundcharts"],
   discover_artists: [

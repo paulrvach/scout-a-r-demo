@@ -38,6 +38,7 @@ import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import {
   artistStatus,
+  audienceChanges,
   DEMO_BRIEF,
   measureArtist,
   number,
@@ -93,7 +94,7 @@ export function DemoButton() {
       disabled={running}
       onClick={() => send(DEMO_BRIEF, { kind: "run-demo" })}
     >
-      <Search aria-hidden="true" /> Run scouting demo
+      <Search aria-hidden="true" /> Review the roster
     </Button>
   );
 }
@@ -212,7 +213,9 @@ function ChatScoutView({ data }: { data: unknown }) {
       : snapshot.candidates.find((item) => item.id === view.artistId);
   const heading =
     view.kind === "ranking"
-      ? "Scouting ranks"
+      ? snapshot.mode === "roster"
+        ? "Darkroom roster review"
+        : "Scouting ranks"
       : view.kind === "artist"
         ? `${artist?.name ?? "Artist"} · Listener history`
         : `${artist?.name ?? "Artist"} · Live check`;
@@ -241,7 +244,7 @@ function ChatScoutView({ data }: { data: unknown }) {
           <CardTitle>{heading}</CardTitle>
           {view.kind === "live" ? (
             <Badge variant="success">
-              <Radio aria-hidden="true" /> Live Soundcharts
+              <Radio aria-hidden="true" /> Soundcharts check
             </Badge>
           ) : (
             <SnapshotBadge snapshot={snapshot} />
@@ -251,16 +254,24 @@ function ChatScoutView({ data }: { data: unknown }) {
       <CardContent>
         {view.kind === "ranking" && ranking && (
           <div className="space-y-3">
-            {ranking.ranked.length ? (
+            {(snapshot.mode === "roster" ? ranking.measured : ranking.ranked)
+              .length ? (
               <ol
                 aria-label="Ranked artists"
                 className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr))]"
               >
-                {ranking.ranked.map((row, index) => (
+                {(snapshot.mode === "roster"
+                  ? ranking.measured
+                  : ranking.ranked
+                ).map((row, index) => (
                   <li key={row.artist.id} className="min-w-0">
                     <ChatArtistCard
                       row={row}
-                      label={`Rank ${index + 1}`}
+                      label={
+                        snapshot.mode === "roster"
+                          ? "Roster review"
+                          : `Rank ${index + 1}`
+                      }
                       artwork={artwork}
                       onOpen={() => openArtist(row.artist.id)}
                     />
@@ -284,7 +295,7 @@ function ChatScoutView({ data }: { data: unknown }) {
                   onOpen={() => openArtist(reference.artist.id)}
                 />
               )}
-            {ranking.ranked.length > 0 && (
+            {snapshot.mode !== "roster" && ranking.ranked.length > 0 && (
               <Disclosure summary="Score breakdown">
                 <RankingChart snapshot={snapshot} preset={view.preset} />
               </Disclosure>
@@ -344,7 +355,7 @@ function DecisionForm({
   runKey,
   artistId,
   preset,
-  previous,
+  previous: stored,
   readOnly,
 }: {
   sessionId: Id<"researchSessions">;
@@ -355,13 +366,22 @@ function DecisionForm({
   readOnly: boolean;
 }) {
   const saveDecision = useMutation(api.research.saveDecision);
+  const memory = useQuery(api.research.listeningMemory, {
+    sessionId,
+    artistId,
+  });
+  const previous = memory?.[0] ?? stored;
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
   if (readOnly) {
     if (!previous) return null;
     return (
       <section className="space-y-2 border-t border-border pt-3">
-        <h3 className="text-sm font-semibold">Saved shortlist decision</h3>
+        <h3 className="text-sm font-semibold">
+          {previous.example
+            ? "Example listening note"
+            : "Saved listening decision"}
+        </h3>
         <p className="text-sm">
           {previous.decision === "listen" ? "Listen" : "Watch"} ·{" "}
           {previous.note}
@@ -374,6 +394,7 @@ function DecisionForm({
   }
   return (
     <form
+      key={`${previous?._id}-${previous?.updatedAt}`}
       className="space-y-3"
       onSubmit={async (event) => {
         event.preventDefault();
@@ -396,6 +417,7 @@ function DecisionForm({
             decision,
             note,
             revisit,
+            recording: String(data.get("recording") ?? "").trim(),
           });
           setStatus("Decision saved.");
         } catch {
@@ -405,6 +427,21 @@ function DecisionForm({
         }
       }}
     >
+      {previous?.example && (
+        <p className="text-xs text-muted-foreground">
+          Example listening note. Save your own review below.
+        </p>
+      )}
+      <label className="block space-y-1 text-xs font-medium">
+        Recording or version
+        <input
+          name="recording"
+          className={fieldClass}
+          maxLength={240}
+          defaultValue={previous?.recording}
+          placeholder="e.g. Hound · live performance"
+        />
+      </label>
       <fieldset className="border-t border-border pt-3">
         <legend className="pr-2 text-sm font-semibold">
           Shortlist decision
@@ -471,48 +508,43 @@ function DecisionForm({
 }
 
 function Metrics({ row }: { row: MeasuredArtist }) {
+  const changes = audienceChanges(row.artist, row.latest?.date ?? "1970-01-01");
+  const windows = [
+    { label: "7-day change", change: changes.week },
+    { label: "30-day change", change: changes.month },
+    ...changes.releases.map(({ event, change }) => ({
+      label: `Since ${event.title}`,
+      change,
+    })),
+  ];
   return (
-    <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
+    <dl className="grid grid-cols-2 gap-3 text-sm">
       <div>
-        <dt className="text-xs text-muted-foreground">Latest listeners</dt>
+        <dt className="text-xs text-muted-foreground">
+          Latest monthly listeners
+        </dt>
         <dd className="tabular-nums">
           {row.latest ? number.format(row.latest.value) : "Unavailable"}
         </dd>
-      </div>
-      <div>
-        <dt className="text-xs text-muted-foreground">Listener change</dt>
-        <dd className={cn("tabular-nums", changeClass(row.listeners?.net))}>
-          {row.listeners
-            ? signed.format(row.listeners.net) +
-              (row.listeners.percent === null
-                ? ""
-                : ` (${signed.format(row.listeners.percent)}%)`)
-            : "Unavailable"}
+        <dd className="text-xs text-muted-foreground">
+          {row.latest?.date} UTC
         </dd>
       </div>
-      <div>
-        <dt className="text-xs text-muted-foreground">
-          Spotify follower change
-        </dt>
-        <dd className={cn("tabular-nums", changeClass(row.followers?.net))}>
-          {row.followers
-            ? signed.format(row.followers.net) +
-              (row.followers.percent === null
-                ? ""
-                : ` (${signed.format(row.followers.percent)}%)`)
-            : "Unavailable"}
-        </dd>
-      </div>
-      <div>
-        <dt className="text-xs text-muted-foreground">
-          Observed listener dates
-        </dt>
-        <dd className="text-xs">
-          {row.listeners
-            ? `${row.listeners.start.date} to ${row.listeners.end.date}`
-            : (row.latest?.date ?? "Unavailable")}
-        </dd>
-      </div>
+      {windows.map(({ label, change }) => (
+        <div key={label}>
+          <dt className="text-xs text-muted-foreground">{label}</dt>
+          <dd className={cn("tabular-nums", changeClass(change?.net))}>
+            {change
+              ? `${signed.format(change.net)}${change.percent === null ? "" : ` (${signed.format(change.percent)}%)`}`
+              : "History incomplete"}
+          </dd>
+          {change && (
+            <dd className="text-xs text-muted-foreground">
+              {change.start.date} to {change.end.date} UTC
+            </dd>
+          )}
+        </div>
+      ))}
     </dl>
   );
 }
@@ -540,7 +572,8 @@ function RunResults({
     () => rankCandidates(snapshot, "balanced").ranked,
     [snapshot],
   );
-  const focused = Boolean(snapshot.focusArtistId);
+  const roster = snapshot.mode === "roster";
+  const focused = roster || Boolean(snapshot.focusArtistId);
   const active =
     measured.find((row) => row.artist.id === selection.artistId) ??
     measured.find((row) => row.artist.id === snapshot.focusArtistId) ??
@@ -600,6 +633,23 @@ function RunResults({
           </p>
         )}
       </div>
+      {roster && snapshot.candidates.length > 1 && (
+        <section aria-label="Roster artists" className="flex flex-wrap gap-2">
+          {measured.map((row) => (
+            <Button
+              key={row.artist.id}
+              size="sm"
+              variant={
+                active.artist.id === row.artist.id ? "default" : "outline"
+              }
+              aria-pressed={active.artist.id === row.artist.id}
+              onClick={() => choose(row.artist.id)}
+            >
+              {row.artist.name}
+            </Button>
+          ))}
+        </section>
+      )}
       {!focused && (
         <section aria-label="Artist ranking" className="space-y-2">
           <div
@@ -968,6 +1018,7 @@ function RunResults({
                   {entry.decision === "listen" ? "Listen" : "Watch"}
                 </Badge>
                 <p className="mt-1 break-words text-muted-foreground">
+                  {entry.example ? "Example · " : ""}
                   {entry.note}
                 </p>
                 <p className="break-words text-muted-foreground">

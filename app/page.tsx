@@ -1,3 +1,4 @@
+import { DemoList } from "@/components/demo-list";
 import { AudioLines } from "lucide-react";
 import { NewResearchButton } from "@/components/workspace-frame";
 
@@ -13,13 +14,14 @@ export default function Home() {
           />
         </div>
         <h1 className="text-4xl font-semibold tracking-[-0.045em] sm:text-5xl">
-          Start a scouting brief
+          Explore the Darkroom roster
         </h1>
         <p className="mt-4 max-w-md text-base leading-7 text-muted-foreground">
-          Describe the artists you’re looking for. Use the conversation to
-          refine your criteria, then pick up where you left off from your recent
-          research.
+          Follow a listening lead, review a release, or pick up a saved
+          listening decision. Open an example and choose Use this demo to try it
+          yourself.
         </p>
+        <DemoList />
         <NewResearchButton className="mt-7 w-fit" />
       </div>
     </main>

@@ -1,6 +1,8 @@
 import { headers } from "next/headers";
 import { fetchQuery } from "convex/nextjs";
 import type { FunctionReturnType } from "convex/server";
+import { retiredDemoIds } from "@/lib/retired-demos";
+import { redirect } from "next/navigation";
 import { notFound } from "next/navigation";
 import type { UIMessage } from "ai";
 import { ResearchWorkspace } from "@/components/research-workspace";
@@ -15,6 +17,7 @@ export default async function ResearchPage({
   params: Promise<{ threadId: string }>;
 }) {
   const { threadId } = await params;
+  if (retiredDemoIds.includes(threadId)) redirect("/");
   const guestAccess = guestDemo();
   const convexOptions = guestAccess ? scoutConvexOptions(await headers()) : {};
   const session = await fetchQuery(

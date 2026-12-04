@@ -256,6 +256,7 @@ export const saveDecision = mutation({
     note: v.string(),
     revisit: v.string(),
     preset: rankingPreset,
+    recording: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -275,7 +276,19 @@ export const saveDecision = mutation({
     const revisit = args.revisit.trim();
     if (!note || !revisit || note.length > 1000 || revisit.length > 300)
       throw new Error("Enter a listening note and revisit condition.");
-    const value = { ...args, note, revisit, updatedAt: Date.now() };
+    const recording = args.recording?.trim();
+    if (recording && recording.length > 240)
+      throw new Error("Recording name is too long.");
+    const value = {
+      ...args,
+      note,
+      revisit,
+      recording,
+      evidenceAsOf: snapshot.asOf,
+      ...(owner && { owner }),
+      example: false,
+      updatedAt: Date.now(),
+    };
     const prior = await ctx.db
       .query("shortlist")
       .withIndex("by_sessionId_and_runKey_and_artistId", (q) =>
@@ -358,7 +371,17 @@ export const copyExample = mutation({
         ctx.db.insert("scoutingRuns", { sessionId: copyId, runKey, payload }),
       ),
       ...decisions.map(
-        ({ runKey, artistId, decision, note, revisit, preset }) =>
+        ({
+          runKey,
+          artistId,
+          decision,
+          note,
+          revisit,
+          preset,
+          recording,
+          evidenceAsOf,
+          example,
+        }) =>
           ctx.db.insert("shortlist", {
             sessionId: copyId,
             runKey,
@@ -367,10 +390,67 @@ export const copyExample = mutation({
             note,
             revisit,
             preset,
+            recording,
+            evidenceAsOf,
+            example,
+            owner,
             updatedAt,
           }),
       ),
     ]);
     return copyId;
+  },
+});
+
+/** Read only sessions that the current identity can access, including legacy notes. */
+export const listeningMemory = query({
+  args: { sessionId: v.id("researchSessions"), artistId: v.string() },
+  returns: v.array(schema.doc("shortlist")),
+  handler: async (ctx, { sessionId, artistId }) => {
+    const owner = await requireScoutAccess(ctx);
+    const current = await ctx.db.get("researchSessions", sessionId);
+    if (!canRead(current, owner)) return [];
+    const sessions = owner
+      ? await ctx.db
+          .query("researchSessions")
+          .withIndex("by_owner_and_updatedAt", (q) => q.eq("owner", owner))
+          .order("desc")
+          .take(30)
+      : [];
+    const ids = [...new Set([sessionId, ...sessions.map((row) => row._id)])];
+    const entries = (
+      await Promise.all(
+        ids.map((id) =>
+          ctx.db
+            .query("shortlist")
+            .withIndex("by_sessionId_and_runKey_and_artistId", (q) =>
+              q.eq("sessionId", id),
+            )
+            .take(64),
+        ),
+      )
+    )
+      .flat()
+      .filter((entry) => entry.artistId === artistId);
+    const indexed = owner
+      ? await ctx.db
+          .query("shortlist")
+          .withIndex("by_owner_and_artistId", (q) =>
+            q.eq("owner", owner).eq("artistId", artistId),
+          )
+          .order("desc")
+          .take(20)
+      : [];
+    return [
+      ...new Map(
+        [...entries, ...indexed].map((entry) => [entry._id, entry]),
+      ).values(),
+    ]
+      .sort(
+        (a, b) =>
+          Number(Boolean(a.example)) - Number(Boolean(b.example)) ||
+          b.updatedAt - a.updatedAt,
+      )
+      .slice(0, 8);
   },
 });

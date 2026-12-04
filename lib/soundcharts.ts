@@ -6,6 +6,9 @@ const allowedTools = new Set([
   "discover_artists",
   "get_artist",
   "get_artist_links",
+  "get_similar_artists",
+  "get_artist_songs",
+  "get_song_links",
   "get_artist_platform_streaming_audience",
 ]);
 

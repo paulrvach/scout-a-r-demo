@@ -17,7 +17,9 @@ export default defineSchema({
     turnCount: v.number(),
     lastAssistantId: v.union(v.string(), v.null()),
     owner: v.optional(v.string()),
+    demoKey: v.optional(v.string()),
   })
+    .index("by_demoKey", ["demoKey"])
     .index("by_updatedAt", ["updatedAt"])
     .index("by_owner_and_updatedAt", ["owner", "updatedAt"]),
   chatTurns: defineTable({
@@ -40,13 +42,19 @@ export default defineSchema({
     runKey: v.string(),
     artistId: v.string(),
     decision: shortlistDecision,
+    owner: v.optional(v.string()),
+    recording: v.optional(v.string()),
+    evidenceAsOf: v.optional(v.string()),
+    example: v.optional(v.boolean()),
     note: v.string(),
     revisit: v.string(),
     preset: rankingPreset,
     updatedAt: v.number(),
-  }).index("by_sessionId_and_runKey_and_artistId", [
-    "sessionId",
-    "runKey",
-    "artistId",
-  ]),
+  })
+    .index("by_sessionId_and_runKey_and_artistId", [
+      "sessionId",
+      "runKey",
+      "artistId",
+    ])
+    .index("by_owner_and_artistId", ["owner", "artistId"]),
 });
