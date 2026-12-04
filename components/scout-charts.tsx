@@ -1,6 +1,9 @@
 "use client";
 
+import { useId, useState } from "react";
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -25,6 +28,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   number,
   scoreNumber,
@@ -394,6 +398,234 @@ export function AudienceChart({
           </TableBody>
         </Table>
       </Disclosure>
+    </div>
+  );
+}
+
+function formatAxisListeners(value: number) {
+  if (value >= 1_000_000) {
+    const millions = value / 1_000_000;
+    return `${millions >= 10 ? millions.toFixed(1) : millions.toFixed(2).replace(/\.?0+$/u, "")}M`;
+  }
+  if (value >= 1000) return `${Math.round(value / 1000)}k`;
+  return String(value);
+}
+
+export function ReleaseAudienceChart({
+  primary,
+  asOf,
+  showTable = true,
+}: {
+  primary: Candidate;
+  asOf: string;
+  showTable?: boolean;
+}) {
+  const gradientId = useId();
+  const [scale, setScale] = useState<"zoomed" | "full">("zoomed");
+  const start = shiftDate(asOf, -32);
+  const series = observationsThrough(primary.listeners, asOf).filter(
+    (point) => point.date >= start,
+  );
+  const byDate = new Map(series.map((point) => [point.date, point.value]));
+  const events = primary.events.filter(
+    (event) => event.date >= start && event.date <= asOf,
+  );
+  if (!byDate.size) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        No listener observations in this window.
+      </p>
+    );
+  }
+  const dates = [
+    ...new Set([...byDate.keys(), ...events.map((event) => event.date)]),
+  ].sort();
+  const data = dates.map((date) => ({
+    date,
+    timestamp: Date.parse(date),
+    primary: byDate.get(date) ?? null,
+  }));
+  const values = series.map((point) => point.value);
+  const minVal = Math.min(...values);
+  const maxVal = Math.max(...values);
+  const span = Math.max(maxVal - minVal, Math.round(maxVal * 0.04), 1000);
+  const pad = Math.round(span * 0.25);
+  const step = maxVal >= 1_000_000 ? 50_000 : maxVal >= 100_000 ? 10_000 : 1_000;
+  const zoomedMin = Math.max(0, Math.floor((minVal - pad) / step) * step);
+  const zoomedMax = Math.ceil((maxVal + pad) / step) * step;
+  const config = {
+    primary: { label: primary.name, color: "var(--chart-4)" },
+  } satisfies ChartConfig;
+
+  return (
+    <div className="min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="inline-flex items-center gap-2 text-muted-foreground">
+          <span
+            className="w-4 border-t-2 border-chart-4"
+            aria-hidden="true"
+          />
+          <span className="font-medium text-foreground">{primary.name}</span>
+          <span>· Monthly listeners</span>
+        </span>
+        <ToggleGroup
+          type="single"
+          size="sm"
+          variant="outline"
+          spacing={0}
+          value={scale}
+          onValueChange={(value) => {
+            if (value === "zoomed" || value === "full") setScale(value);
+          }}
+          aria-label="Chart Y-axis scale"
+        >
+          <ToggleGroupItem value="zoomed" className="h-6 px-2 text-xs">
+            Zoomed
+          </ToggleGroupItem>
+          <ToggleGroupItem value="full" className="h-6 px-2 text-xs">
+            Full scale
+          </ToggleGroupItem>
+        </ToggleGroup>
+      </div>
+      <ChartContainer
+        config={config}
+        className="mt-2 h-48 w-full min-w-0 aspect-auto"
+        aria-label="Spotify monthly listeners around release"
+      >
+        <AreaChart
+          data={data}
+          accessibilityLayer
+          margin={{ left: 2, right: 12, top: 20, bottom: 0 }}
+        >
+          <defs>
+            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+              <stop
+                offset="5%"
+                stopColor="var(--color-primary)"
+                stopOpacity={0.28}
+              />
+              <stop
+                offset="95%"
+                stopColor="var(--color-primary)"
+                stopOpacity={0.02}
+              />
+            </linearGradient>
+          </defs>
+          <CartesianGrid vertical={false} stroke="var(--border)" />
+          <XAxis
+            dataKey="timestamp"
+            type="number"
+            domain={[Date.parse(start), Date.parse(asOf)]}
+            tickCount={4}
+            tickFormatter={dateLabel}
+            tickLine={false}
+            axisLine={false}
+            tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+          />
+          <YAxis
+            width={48}
+            domain={scale === "zoomed" ? [zoomedMin, zoomedMax] : [0, "auto"]}
+            tickFormatter={formatAxisListeners}
+            tickLine={false}
+            axisLine={false}
+            tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+          />
+          <ChartTooltip
+            filterNull
+            content={
+              <ChartTooltipContent
+                labelFormatter={(_label, payload) =>
+                  dateLabel(payload?.[0]?.payload?.date)
+                }
+              />
+            }
+          />
+          {events.map((event, index) => (
+            <ReferenceLine
+              key={`${event.date}-${index}`}
+              x={Date.parse(event.date)}
+              stroke="var(--warning)"
+              strokeDasharray="3 3"
+              label={{
+                value: `${dateLabel(event.date)} · ${event.type}`,
+                position: "insideTopRight",
+                fill: "var(--warning)",
+                fontSize: 10,
+              }}
+            />
+          ))}
+          <Area
+            type="monotone"
+            dataKey="primary"
+            stroke="var(--color-primary)"
+            strokeWidth={2}
+            fill={`url(#${gradientId})`}
+            connectNulls
+            isAnimationActive={false}
+          />
+        </AreaChart>
+      </ChartContainer>
+      <p className="mt-1 text-xs text-muted-foreground">
+        {scale === "zoomed"
+          ? "Zoomed vertical axis highlights movement around the release date."
+          : "Full vertical axis starting from zero."}
+      </p>
+      {events.length > 0 && (
+        <ul
+          aria-label="Dated release markers"
+          className="mt-2 space-y-1 text-xs text-muted-foreground"
+        >
+          {events
+            .sort((a, b) => a.date.localeCompare(b.date))
+            .map((event, index) => (
+              <li key={`${event.date}-${index}`}>
+                <time
+                  dateTime={event.date}
+                  className="mr-2 font-medium text-warning"
+                >
+                  {dateLabel(event.date)}
+                </time>
+                {event.type} ·{" "}
+                {event.url ? (
+                  <a
+                    className="underline underline-offset-3 hover:text-foreground"
+                    href={event.url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {event.title}
+                  </a>
+                ) : (
+                  event.title
+                )}
+              </li>
+            ))}
+        </ul>
+      )}
+      {showTable && (
+        <Disclosure plain summary="Listener values" className="mt-3 text-xs">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col">Date (UTC)</TableHead>
+                <TableHead scope="col">{primary.name}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data
+                .filter((row) => row.primary !== null)
+                .map((row) => (
+                  <TableRow key={row.date}>
+                    <TableCell>{row.date}</TableCell>
+                    <TableCell>
+                      {row.primary === null ? "—" : number.format(row.primary)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+            </TableBody>
+          </Table>
+        </Disclosure>
+      )}
     </div>
   );
 }

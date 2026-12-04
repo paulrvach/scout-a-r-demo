@@ -18,6 +18,7 @@ export default defineSchema({
     lastAssistantId: v.union(v.string(), v.null()),
     owner: v.optional(v.string()),
     demoKey: v.optional(v.string()),
+    pinned: v.optional(v.boolean()),
   })
     .index("by_demoKey", ["demoKey"])
     .index("by_updatedAt", ["updatedAt"])

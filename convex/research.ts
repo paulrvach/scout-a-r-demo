@@ -40,6 +40,42 @@ export const create = mutation({
   },
 });
 
+export const renameThread = mutation({
+  args: {
+    sessionId: v.id("researchSessions"),
+    title: v.string(),
+  },
+  returns: v.string(),
+  handler: async (ctx, { sessionId, title }) => {
+    const owner = await requireScoutAccess(ctx);
+    const thread = await ctx.db.get("researchSessions", sessionId);
+    if (!thread || thread.demoKey || !canWrite(thread, owner)) {
+      throw new ConvexError("Research thread not found in your workspace.");
+    }
+    const cleaned = title.trim().replace(/\s+/gu, " ");
+    if (!cleaned || cleaned.length > 80) {
+      throw new ConvexError("Enter a title between 1 and 80 characters.");
+    }
+    await ctx.db.patch("researchSessions", sessionId, { title: cleaned });
+    return cleaned;
+  },
+});
+
+export const togglePin = mutation({
+  args: { sessionId: v.id("researchSessions") },
+  returns: v.boolean(),
+  handler: async (ctx, { sessionId }) => {
+    const owner = await requireScoutAccess(ctx);
+    const thread = await ctx.db.get("researchSessions", sessionId);
+    if (!thread || thread.demoKey || !canWrite(thread, owner)) {
+      throw new ConvexError("Research thread not found in your workspace.");
+    }
+    const pinned = !thread.pinned;
+    await ctx.db.patch("researchSessions", sessionId, { pinned });
+    return pinned;
+  },
+});
+
 export const deleteThread = mutation({
   args: { sessionId: v.id("researchSessions") },
   returns: v.null(),
@@ -103,26 +139,31 @@ export const recent = query({
   returns: v.array(session),
   handler: async (ctx) => {
     const owner = await requireScoutAccess(ctx);
+    const sortPinnedFirst = (rows: Doc<"researchSessions">[]) =>
+      [...rows].sort(
+        (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)),
+      );
     if (owner === null) {
-      return ctx.db
+      const rows = await ctx.db
         .query("researchSessions")
         .withIndex("by_updatedAt")
         .order("desc")
-        .take(20);
+        .take(30);
+      return sortPinnedFirst(rows);
     }
     const [personal, examples] = await Promise.all([
       ctx.db
         .query("researchSessions")
         .withIndex("by_owner_and_updatedAt", (q) => q.eq("owner", owner))
         .order("desc")
-        .take(15),
+        .take(25),
       ctx.db
         .query("researchSessions")
         .withIndex("by_owner_and_updatedAt", (q) => q.eq("owner", undefined))
         .order("desc")
         .take(5),
     ]);
-    return [...personal, ...examples];
+    return [...sortPinnedFirst(personal), ...examples];
   },
 });
 
@@ -163,20 +204,68 @@ export const prepareTurn = query({
     threadId: v.string(),
     userMessageId: v.string(),
     seenAssistantIds: v.array(v.string()),
+    replaceAfterAssistantId: v.optional(v.union(v.string(), v.null())),
+    regenerate: v.optional(v.boolean()),
   },
   returns: v.union(
     v.object({ status: v.literal("missing") }),
     v.object({ status: v.literal("duplicate") }),
     v.object({ status: v.literal("stale") }),
-    v.object({ status: v.literal("ready"), session, turns: v.array(turn) }),
+    v.object({
+      status: v.literal("ready"),
+      session,
+      turns: v.array(turn),
+      replaceFromSequence: v.optional(v.number()),
+    }),
   ),
-  handler: async (ctx, { threadId, userMessageId, seenAssistantIds }) => {
+  handler: async (
+    ctx,
+    {
+      threadId,
+      userMessageId,
+      seenAssistantIds,
+      replaceAfterAssistantId,
+      regenerate,
+    },
+  ) => {
     const owner = await requireScoutAccess(ctx);
     const sessionId = ctx.db.normalizeId("researchSessions", threadId);
     if (!sessionId) return { status: "missing" } as const;
     const thread = await ctx.db.get("researchSessions", sessionId);
     if (!thread || !canWrite(thread, owner))
       return { status: "missing" } as const;
+
+    if (replaceAfterAssistantId !== undefined) {
+      const allTurns = await ctx.db
+        .query("chatTurns")
+        .withIndex("by_sessionId_and_sequence", (q) =>
+          q.eq("sessionId", sessionId),
+        )
+        .order("asc")
+        .take(64);
+      let keepCount = 0;
+      if (replaceAfterAssistantId !== null) {
+        const anchor = allTurns.find(
+          (row) => row.assistantMessageId === replaceAfterAssistantId,
+        );
+        if (!anchor) return { status: "stale" } as const;
+        keepCount = anchor.sequence;
+      }
+      const keptTurns = allTurns.filter((row) => row.sequence <= keepCount);
+      if (
+        !regenerate &&
+        keptTurns.some((row) => row.userMessageId === userMessageId)
+      ) {
+        return { status: "duplicate" } as const;
+      }
+      const replaceFromSequence = keepCount + 1;
+      return {
+        status: "ready",
+        session: thread,
+        turns: keptTurns.slice(-16),
+        ...(replaceFromSequence <= thread.turnCount && { replaceFromSequence }),
+      } as const;
+    }
 
     const existing = await ctx.db
       .query("chatTurns")
@@ -212,6 +301,7 @@ export const saveTurn = mutation({
   args: {
     sessionId: v.id("researchSessions"),
     expectedTurnCount: v.number(),
+    replaceFromSequence: v.optional(v.number()),
     userMessageId: v.string(),
     userText: v.string(),
     assistantMessageId: v.string(),
@@ -226,38 +316,71 @@ export const saveTurn = mutation({
   ),
   handler: async (
     ctx,
-    { sessionId, expectedTurnCount, runPayload, ...message },
+    {
+      sessionId,
+      expectedTurnCount,
+      replaceFromSequence,
+      runPayload,
+      ...message
+    },
   ) => {
     const owner = await requireScoutAccess(ctx);
     const thread = await ctx.db.get("researchSessions", sessionId);
     if (!thread || !canWrite(thread, owner)) return "missing" as const;
-
-    const existing = await ctx.db
-      .query("chatTurns")
-      .withIndex("by_sessionId_and_userMessageId", (q) =>
-        q.eq("sessionId", sessionId).eq("userMessageId", message.userMessageId),
-      )
-      .unique();
-    if (existing) return "duplicate" as const;
     if (thread.turnCount !== expectedTurnCount) return "stale" as const;
+
+    const replacing =
+      replaceFromSequence !== undefined &&
+      replaceFromSequence >= 1 &&
+      replaceFromSequence <= thread.turnCount;
+
+    if (replacing) {
+      const removedTurns = await ctx.db
+        .query("chatTurns")
+        .withIndex("by_sessionId_and_sequence", (q) =>
+          q.eq("sessionId", sessionId).gte("sequence", replaceFromSequence),
+        )
+        .take(64);
+      for (const row of removedTurns) {
+        const oldRun = await findRun(ctx, sessionId, row.userMessageId);
+        if (oldRun) await ctx.db.delete("scoutingRuns", oldRun._id);
+        await ctx.db.delete("chatTurns", row._id);
+      }
+    } else {
+      const existing = await ctx.db
+        .query("chatTurns")
+        .withIndex("by_sessionId_and_userMessageId", (q) =>
+          q
+            .eq("sessionId", sessionId)
+            .eq("userMessageId", message.userMessageId),
+        )
+        .unique();
+      if (existing) return "duplicate" as const;
+    }
 
     if (runPayload !== undefined) {
       if (runPayload.length > 160_000 || !parseSnapshot(runPayload))
         throw new Error("Invalid scouting snapshot.");
+      const collidingRun = await findRun(ctx, sessionId, message.userMessageId);
+      if (collidingRun) await ctx.db.delete("scoutingRuns", collidingRun._id);
       await ctx.db.insert("scoutingRuns", {
         sessionId,
         runKey: message.userMessageId,
         payload: runPayload,
       });
     }
-    const sequence = thread.turnCount + 1;
+    const sequence = replacing ? replaceFromSequence : thread.turnCount + 1;
     await ctx.db.insert("chatTurns", { sessionId, sequence, ...message });
 
     const brief = message.userText.trim().replace(/\s+/gu, " ");
     const title =
       brief.length > 64 ? `${brief.slice(0, 63).trimEnd()}…` : brief;
+    const shouldAutoTitle =
+      sequence === 1 &&
+      title &&
+      (!replacing || thread.title === "Untitled research");
     await ctx.db.patch("researchSessions", sessionId, {
-      ...(sequence === 1 && title ? { title } : {}),
+      ...(shouldAutoTitle ? { title } : {}),
       turnCount: sequence,
       lastAssistantId: message.assistantMessageId,
       updatedAt: Date.now(),

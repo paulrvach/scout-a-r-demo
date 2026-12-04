@@ -1,8 +1,8 @@
 "use client";
 
 import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
-import { ChevronDown, LoaderCircle } from "lucide-react";
-import type { ReactNode } from "react";
+import { Check, ChevronDown, Copy, LoaderCircle } from "lucide-react";
+import { isValidElement, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import remarkGfm from "remark-gfm";
 import { cn } from "@/lib/utils";
 
@@ -99,6 +99,68 @@ export function StatusLine({
   );
 }
 
+function CodeBlockPre({
+  className,
+  children,
+  ...props
+}: ComponentPropsWithoutRef<"pre">) {
+  const preRef = useRef<HTMLPreElement>(null);
+  const [copied, setCopied] = useState(false);
+
+  let language = "code";
+  if (isValidElement<{ className?: string }>(children)) {
+    const match = /language-([a-z0-9_+-]+)/i.exec(
+      children.props.className ?? "",
+    );
+    if (match?.[1]) language = match[1];
+  }
+
+  async function copyCode() {
+    const text = preRef.current?.innerText ?? "";
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard unavailable in insecure contexts.
+    }
+  }
+
+  return (
+    <div className="group/code overflow-hidden rounded-lg border border-border bg-card">
+      <div className="flex items-center justify-between border-b border-border bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground">
+        <span className="font-mono uppercase tracking-wide">{language}</span>
+        <button
+          type="button"
+          onClick={() => void copyCode()}
+          aria-label="Copy code block"
+          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          {copied ? (
+            <>
+              <Check aria-hidden="true" className="size-3 text-success" />
+              Copied
+            </>
+          ) : (
+            <>
+              <Copy aria-hidden="true" className="size-3" />
+              Copy
+            </>
+          )}
+        </button>
+      </div>
+      <pre
+        ref={preRef}
+        className={cn("overflow-x-auto p-3 text-xs leading-5", className)}
+        {...props}
+      >
+        {children}
+      </pre>
+    </div>
+  );
+}
+
 export function MarkdownText() {
   return (
     <MarkdownTextPrimitive
@@ -161,15 +223,7 @@ export function MarkdownText() {
             {...props}
           />
         ),
-        pre: ({ className, ...props }) => (
-          <pre
-            className={cn(
-              "overflow-x-auto rounded-lg border border-border bg-card p-3 text-xs",
-              className,
-            )}
-            {...props}
-          />
-        ),
+        pre: CodeBlockPre,
         table: ({ className, ...props }) => (
           <div className="overflow-x-auto rounded-lg border border-border">
             <table
