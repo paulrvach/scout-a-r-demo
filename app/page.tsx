@@ -1,8 +1,10 @@
-import { DemoList } from "@/components/demo-list";
 import { AudioLines } from "lucide-react";
+import { DemoList } from "@/components/demo-list";
 import { NewResearchButton } from "@/components/workspace-frame";
+import { loadDemoArtwork } from "@/lib/scouting-server";
 
-export default function Home() {
+export default async function Home() {
+  const artwork = await loadDemoArtwork();
   return (
     <main className="grid min-h-0 flex-1 place-items-center overflow-auto px-6 py-12">
       <div className="w-full max-w-xl">
@@ -21,7 +23,7 @@ export default function Home() {
           listening decision. Open an example and choose Use this demo to try it
           yourself.
         </p>
-        <DemoList />
+        <DemoList artwork={artwork} />
         <NewResearchButton className="mt-7 w-fit" />
       </div>
     </main>

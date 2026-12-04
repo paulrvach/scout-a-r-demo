@@ -35,6 +35,7 @@ export const candidateSchema = z.object({
     .max(3),
   discoveryCount: z.int().nonnegative().optional(),
   sourceUrl: httpsUrl.optional(),
+  imageUrl: httpsUrl.optional(),
   listeners: z.array(observationSchema).max(40),
   followers: z.array(observationSchema).max(40),
   events: z
@@ -78,10 +79,33 @@ export const snapshotSchema = z
     },
   );
 
+export const demoViewKindSchema = z.enum([
+  "reference-lead",
+  "release-review",
+  "listening-note",
+]);
 export const scoutViewSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("ranking"), runKey: id, preset: presetSchema }),
   z.object({
     kind: z.literal("artist"),
+    runKey: id,
+    preset: presetSchema,
+    artistId: id,
+  }),
+  z.object({
+    kind: z.literal("reference-lead"),
+    runKey: id,
+    preset: presetSchema,
+    artistId: id,
+  }),
+  z.object({
+    kind: z.literal("release-review"),
+    runKey: id,
+    preset: presetSchema,
+    artistId: id,
+  }),
+  z.object({
+    kind: z.literal("listening-note"),
     runKey: id,
     preset: presetSchema,
     artistId: id,
@@ -102,11 +126,13 @@ export const scoutContextSchema = z.object({
   runKey: id,
   preset: presetSchema,
   artistId: id.optional(),
+  viewKind: demoViewKindSchema.optional(),
 });
 
 export type Candidate = z.infer<typeof candidateSchema>;
 export type Observation = z.infer<typeof observationSchema>;
 export type Snapshot = z.infer<typeof snapshotSchema>;
+export type DemoViewKind = z.infer<typeof demoViewKindSchema>;
 export type ScoutView = z.infer<typeof scoutViewSchema>;
 export type ScoutAction = z.infer<typeof scoutActionSchema>;
 export type ScoutContext = z.infer<typeof scoutContextSchema>;
@@ -114,9 +140,9 @@ export function scoutViewContext(data: unknown): ScoutContext | undefined {
   const { data: view } = scoutViewSchema.safeParse(data);
   if (!view || view.kind === "live") return;
   const { runKey, preset } = view;
-  return view.kind === "artist"
-    ? { runKey, preset, artistId: view.artistId }
-    : { runKey, preset };
+  if (view.kind === "ranking") return { runKey, preset };
+  if (view.kind === "artist") return { runKey, preset, artistId: view.artistId };
+  return { runKey, preset, artistId: view.artistId, viewKind: view.kind };
 }
 
 export type ScoutMessage = UIMessage<

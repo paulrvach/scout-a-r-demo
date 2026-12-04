@@ -6,6 +6,7 @@ const allowedTools = new Set([
   "discover_artists",
   "get_artist",
   "get_artist_links",
+  "get_artist_albums",
   "get_similar_artists",
   "get_artist_songs",
   "get_song_links",
@@ -31,7 +32,11 @@ export function openSoundcharts(token: string, signal: AbortSignal) {
   });
 }
 
-export async function connectSoundcharts(token: string, signal: AbortSignal) {
+export async function connectSoundcharts(
+  token: string,
+  signal: AbortSignal,
+  onToolResult?: (name: string, input: unknown, output: unknown) => void,
+) {
   const client = await openSoundcharts(token, signal);
   const close = () => client.close().catch(() => {});
   try {
@@ -46,7 +51,7 @@ export async function connectSoundcharts(token: string, signal: AbortSignal) {
       tools[name] = {
         ...entry,
         async execute(input, options) {
-          if (++calls > 6)
+          if (++calls > 12)
             return {
               error: "Soundcharts lookup limit reached for this reply.",
             };
@@ -63,6 +68,7 @@ export async function connectSoundcharts(token: string, signal: AbortSignal) {
                   "Soundcharts returned too much data. Narrow the date range or request fewer results.",
               };
             }
+            onToolResult?.(name, input, result);
             return result;
           } catch {
             signal.throwIfAborted();

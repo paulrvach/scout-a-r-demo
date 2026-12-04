@@ -1,8 +1,17 @@
 import { v } from "convex/values";
 import { z } from "zod";
 import { internalMutation, internalQuery } from "./_generated/server";
-import { snapshotSchema } from "../lib/scouting";
+import { snapshotSchema, type DemoViewKind } from "../lib/scouting";
 import { retiredDemoIds } from "../lib/retired-demos";
+
+const demoViewKinds: Record<
+  "roster-wisp-v1" | "roster-waylon-v1" | "roster-hey-v1",
+  DemoViewKind
+> = {
+  "roster-wisp-v1": "reference-lead",
+  "roster-waylon-v1": "release-review",
+  "roster-hey-v1": "listening-note",
+};
 
 const demoInput = z
   .array(
@@ -16,7 +25,7 @@ const demoInput = z
   )
   .length(3);
 
-/** CLI-only transaction. The stable demo keys make a retry safe. */
+/** CLI-only transaction. The stable demo keys make a retry or in-place refresh safe. */
 export const replaceRosterDemos = internalMutation({
   args: { payload: v.string() },
   returns: v.array(v.id("researchSessions")),
@@ -28,18 +37,108 @@ export const replaceRosterDemos = internalMutation({
     for (const demo of demos) {
       if (demo.snapshot.mode !== "roster")
         throw new Error("Roster snapshot required.");
+      const runKey = `${demo.key}-run`;
+      const assistantMessageId = `${demo.key}-reply`;
+      const artistId =
+        demo.snapshot.focusArtistId ?? demo.snapshot.candidates[0].id;
+      const viewKind = demoViewKinds[demo.key];
+      const snapshotPayload = JSON.stringify(demo.snapshot);
+      const assistantMessage = JSON.stringify({
+        id: assistantMessageId,
+        role: "assistant",
+        parts: [
+          { type: "text", text: demo.reply },
+          {
+            type: "data-scout-view",
+            data: { kind: viewKind, runKey, artistId, preset: "balanced" },
+          },
+        ],
+      });
       const existing = await ctx.db
         .query("researchSessions")
         .withIndex("by_demoKey", (q) => q.eq("demoKey", demo.key))
         .unique();
       if (existing) {
+        if (existing.owner)
+          throw new Error("Refusing to overwrite an owned session.");
+        await ctx.db.patch("researchSessions", existing._id, {
+          title: demo.title,
+          updatedAt: Date.now(),
+          ...(existing.turnCount <= 1 && {
+            turnCount: 1,
+            lastAssistantId: assistantMessageId,
+          }),
+        });
+        const existingRun = await ctx.db
+          .query("scoutingRuns")
+          .withIndex("by_sessionId_and_runKey", (q) =>
+            q.eq("sessionId", existing._id).eq("runKey", runKey),
+          )
+          .unique();
+        if (existingRun) {
+          await ctx.db.patch("scoutingRuns", existingRun._id, {
+            payload: snapshotPayload,
+          });
+        } else {
+          await ctx.db.insert("scoutingRuns", {
+            sessionId: existing._id,
+            runKey,
+            payload: snapshotPayload,
+          });
+        }
+        const firstTurn = await ctx.db
+          .query("chatTurns")
+          .withIndex("by_sessionId_and_sequence", (q) =>
+            q.eq("sessionId", existing._id).eq("sequence", 1),
+          )
+          .unique();
+        if (firstTurn) {
+          await ctx.db.patch("chatTurns", firstTurn._id, {
+            userMessageId: runKey,
+            userText: demo.prompt,
+            assistantMessageId,
+            assistantMessage,
+          });
+        } else {
+          await ctx.db.insert("chatTurns", {
+            sessionId: existing._id,
+            sequence: 1,
+            userMessageId: runKey,
+            userText: demo.prompt,
+            assistantMessageId,
+            assistantMessage,
+          });
+        }
+        if (demo.key === "roster-hey-v1") {
+          const existingNote = await ctx.db
+            .query("shortlist")
+            .withIndex("by_sessionId_and_runKey_and_artistId", (q) =>
+              q
+                .eq("sessionId", existing._id)
+                .eq("runKey", runKey)
+                .eq("artistId", artistId),
+            )
+            .unique();
+          if (!existingNote) {
+            await ctx.db.insert("shortlist", {
+              sessionId: existing._id,
+              runKey,
+              artistId,
+              decision: "listen",
+              preset: "balanced",
+              example: true,
+              recording: "Hound · recorded and live performances",
+              evidenceAsOf: demo.snapshot.asOf,
+              note: "Next listen, compare the vocal in the recorded and live versions of Hound.",
+              revisit:
+                "both performances have been heard and a personal impression can be recorded",
+              updatedAt: Date.now(),
+            });
+          }
+        }
         ids.push(existing._id);
         continue;
       }
-      const runKey = `${demo.key}-run`;
-      const assistantMessageId = `${demo.key}-reply`;
-      const artistId =
-        demo.snapshot.focusArtistId ?? demo.snapshot.candidates[0].id;
       const sessionId = await ctx.db.insert("researchSessions", {
         title: demo.title,
         demoKey: demo.key,
@@ -50,7 +149,7 @@ export const replaceRosterDemos = internalMutation({
       await ctx.db.insert("scoutingRuns", {
         sessionId,
         runKey,
-        payload: JSON.stringify(demo.snapshot),
+        payload: snapshotPayload,
       });
       await ctx.db.insert("chatTurns", {
         sessionId,
@@ -58,17 +157,7 @@ export const replaceRosterDemos = internalMutation({
         userMessageId: runKey,
         userText: demo.prompt,
         assistantMessageId,
-        assistantMessage: JSON.stringify({
-          id: assistantMessageId,
-          role: "assistant",
-          parts: [
-            { type: "text", text: demo.reply },
-            {
-              type: "data-scout-view",
-              data: { kind: "artist", runKey, artistId, preset: "balanced" },
-            },
-          ],
-        }),
+        assistantMessage,
       });
       if (demo.key === "roster-hey-v1")
         await ctx.db.insert("shortlist", {

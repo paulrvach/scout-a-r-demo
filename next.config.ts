@@ -7,6 +7,7 @@ const nextConfig: NextConfig = {
       "i.scdn.co",
       "image-cdn-fa.spotifycdn.com",
       "image-cdn-ak.spotifycdn.com",
+      "assets.soundcharts.com",
     ].map((hostname) => ({ protocol: "https", hostname })),
   },
   // The build script runs TypeScript 7 before Next.js. Next still needs the
